@@ -1,0 +1,52 @@
+{
+  "schema_version": "workload-sampling-v1",
+  "name": null,
+  "command": {
+    "argv": [],
+    "cwd": null,
+    "environment": {},
+    "input_files": [],
+    "binary_sha256": null
+  },
+  "platform": {
+    "isa": null,
+    "os": null,
+    "threads": 1,
+    "affinity": null
+  },
+  "roi": {
+    "description": null,
+    "start_marker": null,
+    "end_marker": null,
+    "absolute_start_inst": null,
+    "instructions": null,
+    "counting_convention": null
+  },
+  "tools": {
+    "profiler": null,
+    "profiler_version": null,
+    "simpoint_version": null,
+    "simulator": null,
+    "simulator_version": null
+  },
+  "sampling": {
+    "interval_instructions": 10000000,
+    "max_k": 30,
+    "coverage": 1,
+    "warmup_trial_instructions": [
+      1000000,
+      2000000
+    ],
+    "tail_policy": "separate"
+  },
+  "validation": {
+    "metric": "single-thread single-core CPI",
+    "full_roi_reference": null,
+    "max_relative_error": 0.05
+  },
+  "budget": {
+    "max_wall_seconds": null,
+    "max_parallel_jobs": null
+  },
+  "status": "template_requires_actual_workload"
+}

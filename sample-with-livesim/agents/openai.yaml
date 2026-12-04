@@ -1,0 +1,13 @@
+interface:
+  display_name: LiveSim 式负载采样
+  short_description: 管理检查点采样、随机分层抽样与逐批结果汇总，评估统计误差
+  default_prompt: 使用 $sample-with-livesim 为这个负载建立 checkpoint 采样流程，按预算分批仿真并汇总性能估计和统计不确定性。
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true

@@ -1,0 +1,4 @@
+interface:
+  display_name: "CPU 与 SoC 微架构实测"
+  short_description: "在 x86 与 Arm 平台测量核内资源、共享缓存、互连与内存性能，校准仿真模型"
+  default_prompt: "使用 $cpu-microarch-probe 分析这台机器的 CPU 或 SoC，选择能区分原因的实机对照，给出参数范围和证据。"

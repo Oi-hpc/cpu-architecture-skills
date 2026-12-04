@@ -1,0 +1,2 @@
+sample_id,config_id,instructions,cycles,valid,warmup_excluded,alignment_verified,state_verified,plan_sha256,workload_sha256,start_inst
+cluster-0,baseline,0,0,false,false,false,false,,,

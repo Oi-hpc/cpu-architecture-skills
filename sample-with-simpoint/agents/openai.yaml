@@ -1,0 +1,13 @@
+interface:
+  display_name: SimPoint 负载采样
+  short_description: 分析负载阶段、选择代表区间，生成采样计划并汇总仿真结果
+  default_prompt: 使用 $sample-with-simpoint 对这个负载提取代表性采样区间，生成预热与详细仿真计划，并校验覆盖率和结果。
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true

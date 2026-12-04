@@ -1,0 +1,33 @@
+{
+  "schema": "livesim-frame-v1",
+  "synthetic_example": true,
+  "workload_fingerprint": "synthetic-demo-v1",
+  "isa": "synthetic",
+  "threads": 1,
+  "checkpoint_schema": "synthetic-no-simulator-v1",
+  "roi": {"start_inst": 0, "end_inst": 8000, "counter": "synthetic dynamic instructions"},
+  "measurement_instructions": 1000,
+  "frame": {
+    "scope": "complete_roi_partition",
+    "construction": "Eight fabricated consecutive windows for helper validation only",
+    "weight_basis": "candidate_counts",
+    "weight_source": "Frozen synthetic strata A and B, four candidates each",
+    "coverage_of_roi": 1.0
+  },
+  "state_contract": {
+    "architectural_state": "No real state; synthetic example only",
+    "microarchitectural_state": "No real state; arithmetic warmup offsets only",
+    "compatibility": "Not compatible with any actual simulator"
+  },
+  "strata": [{"id": "A", "weight": 0.5}, {"id": "B", "weight": 0.5}],
+  "candidates": [
+    {"checkpoint_id": "cp0", "stratum": "A", "start_inst": 0, "checkpoint_start_inst": 0, "checkpoint_path": "synthetic://cp0"},
+    {"checkpoint_id": "cp1", "stratum": "A", "start_inst": 1000, "checkpoint_start_inst": 800, "checkpoint_path": "synthetic://cp1"},
+    {"checkpoint_id": "cp2", "stratum": "A", "start_inst": 2000, "checkpoint_start_inst": 1800, "checkpoint_path": "synthetic://cp2"},
+    {"checkpoint_id": "cp3", "stratum": "A", "start_inst": 3000, "checkpoint_start_inst": 2800, "checkpoint_path": "synthetic://cp3"},
+    {"checkpoint_id": "cp4", "stratum": "B", "start_inst": 4000, "checkpoint_start_inst": 3800, "checkpoint_path": "synthetic://cp4"},
+    {"checkpoint_id": "cp5", "stratum": "B", "start_inst": 5000, "checkpoint_start_inst": 4800, "checkpoint_path": "synthetic://cp5"},
+    {"checkpoint_id": "cp6", "stratum": "B", "start_inst": 6000, "checkpoint_start_inst": 5800, "checkpoint_path": "synthetic://cp6"},
+    {"checkpoint_id": "cp7", "stratum": "B", "start_inst": 7000, "checkpoint_start_inst": 6800, "checkpoint_path": "synthetic://cp7"}
+  ]
+}

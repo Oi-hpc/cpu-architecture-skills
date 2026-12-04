@@ -1,0 +1,4 @@
+sample_id,config_id,instructions,cycles,valid,warmup_excluded,alignment_verified,state_verified
+cluster-0,synthetic-example,100,100,true,true,true,true
+cluster-1,synthetic-example,100,200,true,true,true,true
+cluster-2,synthetic-example,100,400,true,true,true,true
