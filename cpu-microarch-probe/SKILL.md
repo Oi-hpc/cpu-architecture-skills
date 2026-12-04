@@ -40,6 +40,8 @@ python3 -B scripts/probe.py cache --sizes-kib 32,512,8192 --out cache.json
 
 ## 读数与交付
 
+如果多个机制都能解释一个误差，先找出能让它们给出不同预测的输入。修改模型时，用同一热段的计数核对规则在哪里生效，再用冻结配置检验新输入。具体做法和鲲鹏 950 的反例见[用对照实验检验候选机制](references/model-calibration.md#用对照实验检验候选机制)。
+
 遇到执行单元数、发射宽度、SIMD 或访存建模任务，先查该核的厂商资料与编译器调度定义。再用按操作数区分的依赖链、不同指令比例的资源竞争、存储转发矩阵和带负载延迟做交叉验证。数据预取可用逐圈预热、访问模式与消费速度对照检验，见[预取的性能表征](references/model-calibration.md#识别数据预取对性能的影响)。参数的出处、具体实验与统计口径见[面向性能模型的校准方法](references/model-calibration.md)。
 
 上表七种微基准与 `inventory` 可直接运行。要估计向量计算宽度、每拍可并发的读写数，或解释某个真实程序的 gem5 周期误差，可按[向量与 L1 读写对照](references/experiments.md#向量计算与-l1-读写吞吐)和[从应用热点归因到单项修正](references/model-calibration.md#从应用热点归因到单项修正)为目标 ISA、PMU 和程序选择指令、事件及热段。
