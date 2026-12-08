@@ -1,6 +1,6 @@
 ---
 name: cpu-microarch-probe
-description: 在陌生 x86 或 Arm 平台上用原生微基准、拓扑、编译器调度模型和性能计数器逆向 CPU 微架构，测量执行单元、发射吞吐、SIMD、乱序窗口、分支预测、缓存和访存延迟。适用于为 gem5 校准单核参数，以及设计检验 SoC 共享缓存、一致性、NUMA 互连、内存控制器和 I/O 的对照实验。
+description: 在陌生 x86 或 Arm 平台上用原生微基准、拓扑、编译器调度模型和性能计数器逆向 CPU 微架构，测量执行单元、发射吞吐、SIMD、乱序窗口、寄存器重命名容量、分支预测、缓存和访存延迟。适用于为 gem5 校准单核参数，以及设计检验 SoC 共享缓存、一致性、NUMA 互连、内存控制器和 I/O 的对照实验。
 ---
 
 # CPU 与 SoC 微架构实测
@@ -22,6 +22,8 @@ python3 -B scripts/probe.py cache --sizes-kib 32,512,8192 --out cache.json
 
 ## 按问题选实验
 
+在原生 AArch64 或 x86-64 Linux 上，`python3 -B scripts/profile.py --cpu 32 --out core-profile` 可以一次采集拓扑、寄存器写入窗口、缓存依赖延迟、分支、嵌套返回、存储转发和标量 FMA。将 32 换成目标核，输出使用新目录。`profile.json` 汇总有单位的实测结果及不可用项。只研究寄存器时运行 `python3 -B scripts/prf.py --cpu 32 --out prf-run`，会自动加入本机支持的指令、半数 NOP 和混合目的类型。输出中各字段和复核方法见[寄存器重命名容量](references/register-capacity.md)。
+
 | 想知道什么 | 随附入口 | 最有辨识度的对照 |
 | --- | --- | --- |
 | L1D 到内存的有效访问代价 | `cache --sizes-kib ...` | 每个尺寸随机单环、每次加载依赖上次结果。围绕容量密集采样，再分别改变页大小和独立链数 |
@@ -34,7 +36,22 @@ python3 -B scripts/probe.py cache --sizes-kib 32,512,8192 --out cache.json
 
 将表内的大写 CPU 编号和省略的数列换成实测平台的值。`window` 的容量按**每条链**填写，两条链的总工作集为其两倍。默认尺寸适合试运行。用 `cache` 或目标机 PMU 证实工作集足够慢之后，再解释窗口拐点。前端取指与 BTB 容量、ROB/PRF 的鉴别、指令延迟与吞吐、访存并发和页表实验的实施方法见[实验与判读](references/experiments.md)。
 
+## 扩展微架构探针
+
+在原生 Linux 上执行 `python3 -B scripts/profile.py --extended --cpu 32 --out extended-profile` 可以同时运行下列测量及原有单核画像。将 32 换成目标核，保留作业允许的多个 CPU 供核间矩阵选择。只关心某一项时使用对应脚本，均接受 `--cpu N --out 新目录`。
+
+| 要检验的指标 | 入口及判读 |
+|---|---|
+| 直接跳转有效容量、间距与前端瓶颈 | [btb.py 的数量、间距与顺序执行对照](references/btb.md) |
+| 分支历史的有效距离、哪些填充影响后续预测 | [history.py 的同址分支对照](references/branch-history-layout.md) |
+| 返回预测深度 | [ras.py 的指令和栈访存匹配、自动加密及事件要求](references/ras.md) |
+| ROB 在不同指令组成与排列下的有效窗口 | [rob.py 的同组成对照与已知 gem5 配置验证](references/rob.md) |
+| 代码布局对预测的影响、模型能否预测变化方向 | [history.py 配对布局与 history_compare.py 模型验收](references/branch-history-layout.md) |
+| 核间交接延迟矩阵 | [handoff_matrix.py 的拓扑选点、双向测量和计时边界](references/handoff-matrix.md) |
+
 ## 从一个核扩展到 SoC
+
+双核先选两个物理核。`python3 -B scripts/probe.py sharing --cpu A --peer B` 比较同一计数器、同行不同计数器与各占一行；`python3 -B scripts/probe.py batch --cpu B --peer A --lines 1,4,16,64` 在 B 核计时首次读。交换 A/B 复测。详细的计时边界，以及同域多核、跨 NUMA 的实验设计见[双核与多核验收](references/soc-characterization.md#双核与多核验收)。
 
 查核间交接、跨节点访问或设备吞吐时，分别记录发起请求的核、数据实际驻留的位置和后台流量。随附的 `handoff` 和 `cache` 提供单行交接与依赖读基线。核对与内存节点的交叉实验、缓存行读写前史、互连和内存控制器计数、DMA、频率域，以及 TLB 和压缩的专项对照，见 [SoC 共享资源的测量与建模](references/soc-characterization.md)。文中列出可选用的外部工具和需要按平台构造的实验。
 
@@ -44,7 +61,7 @@ python3 -B scripts/probe.py cache --sizes-kib 32,512,8192 --out cache.json
 
 遇到执行单元数、发射宽度、SIMD 或访存建模任务，先查该核的厂商资料与编译器调度定义。再用按操作数区分的依赖链、不同指令比例的资源竞争、存储转发矩阵和带负载延迟做交叉验证。数据预取可用逐圈预热、访问模式与消费速度对照检验，见[预取的性能表征](references/model-calibration.md#识别数据预取对性能的影响)。参数的出处、具体实验与统计口径见[面向性能模型的校准方法](references/model-calibration.md)。
 
-上表七种微基准与 `inventory` 可直接运行。要估计向量计算宽度、每拍可并发的读写数，或解释某个真实程序的 gem5 周期误差，可按[向量与 L1 读写对照](references/experiments.md#向量计算与-l1-读写吞吐)和[从应用热点归因到单项修正](references/model-calibration.md#从应用热点归因到单项修正)为目标 ISA、PMU 和程序选择指令、事件及热段。
+要估计向量计算宽度、每拍可并发的读写数，或解释某个真实程序的 gem5 周期误差，可按[向量与 L1 读写对照](references/experiments.md#向量计算与-l1-读写吞吐)和[从应用热点归因到单项修正](references/model-calibration.md#从应用热点归因到单项修正)为目标 ISA、PMU 和程序选择指令、事件及热段。
 
 - 工具以相同种子配对各变体，每轮打乱条件顺序。`samples` 是按执行顺序保存的原始记录，`cases` 解释每个编号，`summary` 给出每单位工作的中位数和范围。各模式的分母写在 `unit`，窗口实验的一个单位含两条加载及两段填充。
 - 使用 `--trials` 增加重复，`--steps` 拉长计时窗口，`--save-binary` 留下本次确切的可执行文件。内存实验中 `measured_laps_per_stream` 给出计时区实际覆盖的环数。短试跑不足一圈时，用完整一圈及加倍步数复核关键拐点。Linux 仅在整个本线程用户态 PMU 事件组完整运行时给出硬件周期。分支与返回实验附带可用的分支计数。Windows、macOS 和 PMU 受限环境仍可比较稳态纳秒数。空计数保留为未知。

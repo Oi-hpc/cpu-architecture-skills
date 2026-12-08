@@ -21,6 +21,8 @@ HERE = Path(__file__).resolve().parent
 UNITS = {"cache": "dependent load", "window": "pair of independent stream loads, including fillers",
          "branch": "tested direction", "returns": "inner call/return pair",
          "handoff": "handoff (round trip divided by two)",
+         "sharing": "atomic increment (both threads combined)",
+         "batch": "receiver timing window per batch",
          "forward": "store/load pair including rotate, add and amortized loop control",
          "fma": "dependent scalar FP64 fused multiply-add including amortized loop control"}
 
@@ -51,7 +53,7 @@ def arguments():
         if mode == "inventory":
             continue
         p.add_argument("--cpu", type=int, help="logical CPU; on Windows use 64 * group + index")
-        p.add_argument("--steps", type=positive, default=32768 if mode == "window" else 262144)
+        p.add_argument("--steps", type=positive, default={"window": 32768, "batch": 1024}.get(mode, 262144))
         p.add_argument("--trials", type=positive, default=5)
         p.add_argument("--seed", type=int, default=17)
         p.add_argument("--timeout", type=positive, default=90, help="seconds per sample")
@@ -63,12 +65,14 @@ def arguments():
             p.add_argument("--stride-bytes", type=positive, help="node spacing, defaults to reported L1D line size")
         if mode == "window":
             p.add_argument("--gaps", type=csv_numbers, default=[0, 32, 64, 128, 192, 256, 384])
-        if mode == "forward":
+        if mode in ("forward", "sharing", "batch"):
             p.add_argument("--line-bytes", dest="stride_bytes", type=positive,
                            help="cache line boundary for the split case, defaults to the observed L1D line")
         if mode == "returns":
             p.add_argument("--depths", type=csv_numbers, default=[4, 8, 16, 24, 32, 48, 64])
-        if mode == "handoff":
+        if mode == "batch":
+            p.add_argument("--lines", type=csv_numbers, default=[1, 4, 16, 64, 256])
+        if mode in ("handoff", "sharing", "batch"):
             p.add_argument("--peer", type=int, required=True)
     return parser.parse_args()
 
@@ -141,8 +145,8 @@ def experiment(args, facts):
     peer = getattr(args, "peer", None)
     if any(c < 0 or (allowed is not None and c not in allowed) for c in (cpu, peer) if c is not None):
         raise ValueError("requested CPU is outside the discovered affinity mask")
-    if args.mode == "handoff" and (args.cpu is None or cpu == peer):
-        raise ValueError("handoff needs --cpu and --peer on two distinct available logical CPUs")
+    if args.mode in ("handoff", "sharing", "batch") and (args.cpu is None or cpu == peer):
+        raise ValueError("choose --cpu and --peer on two distinct available logical CPUs")
     if cpu is not None and facts["os"] not in ("Windows", "Linux"):
         raise ValueError("strict logical CPU pinning is unavailable here; run single-thread probes without --cpu")
     if args.steps > 1000000000 or any(g > 4096 for g in getattr(args, "gaps", [])):
@@ -150,6 +154,11 @@ def experiment(args, facts):
     if any(not 1 <= depth <= 128 for depth in getattr(args, "depths", [])):
         raise ValueError("choose call depths between 1 and 128 for this generated kernel")
     stride, stride_source = spacing(facts, cpu, getattr(args, "stride_bytes", None))
+    if args.mode in ("sharing", "batch"):
+        if stride_source.startswith("assumed") or stride < 32 or stride > 256 or stride & (stride - 1):
+            raise ValueError("supply a verified power-of-two --line-bytes from 32 to 256")
+        if any(not 1 <= n <= 65536 for n in getattr(args, "lines", [])):
+            raise ValueError("choose 1 to 65536 lines per batch")
     if args.mode == "forward" and (stride < 32 or stride > 4096 or stride & (stride - 1)):
         raise ValueError("choose a power-of-two line size from 32 to 4096")
     sizes = getattr(args, "sizes_kib", [0])
@@ -158,11 +167,13 @@ def experiment(args, facts):
             raise ValueError("use a power-of-two stride at least as large as a pointer")
         if any(size * 1024 < 2 * stride or size * 1024 % stride for size in sizes):
             raise ValueError("each ring must contain at least two whole spaced nodes")
-    variants = {"window": ["nop", "gpr"], "branch": ["grouped", "shuffled"],
+    variants = {"sharing": ["true", "false", "separate"], "window": ["nop", "gpr"], "branch": ["grouped", "shuffled"],
                 "returns": ["flat", "nested"], "fma": ["addend", "multiplicand"],
                 "forward": ["match8", "match4", "contained-low", "contained-high", "narrow-wide",
                             "partial8", "disjoint", "unaligned8", "split8"]}.get(args.mode, ["default"])
-    if args.mode == "returns":
+    if args.mode == "batch":
+        cases = [{"lines": n, "variant": v} for n in args.lines for v in ("peer-write", "peer-read", "self-read", "timer")]
+    elif args.mode == "returns":
         cases = [{"depth": depth, "variant": v} for depth in args.depths for v in variants]
     elif args.mode == "window":
         cases = [{"size_kib_per_stream": size, "gap": gap, "variant": v}
@@ -187,7 +198,7 @@ def experiment(args, facts):
             for case_id in order:
                 c = cases[case_id]
                 params = [args.mode, -1 if cpu is None else cpu, -1 if peer is None else peer, args.steps,
-                          seed, c.get("size_kib_per_stream", 0), stride, c.get("gap", c.get("depth", 0)), c["variant"]]
+                          seed, c.get("lines", c.get("size_kib_per_stream", 0)), stride, c.get("gap", c.get("depth", 0)), c["variant"]]
                 proc = subprocess.run([str(exe), *map(str, params)], env=env, capture_output=True,
                                       text=True, errors="replace", timeout=args.timeout)
                 if proc.returncode:

@@ -265,6 +265,7 @@ static void run_handoff(std::size_t steps, int peer)
     alignas(128) std::atomic<unsigned> turn{0};
     alignas(128) std::atomic<int> ready{0};
     constexpr unsigned warm = 8192;
+    int peer_after = -1;
     std::thread responder([&] {
         if (!pin(peer)) { ready.store(-1); return; }
         ready.store(1);
@@ -272,6 +273,7 @@ static void run_handoff(std::size_t steps, int peer)
             while (turn.load(std::memory_order_acquire) != 1) {}
             turn.store(0, std::memory_order_release);
         }
+        peer_after = current_cpu();
     });
     while (!ready.load()) {}
     if (ready.load() < 0) { responder.join(); throw std::runtime_error("peer CPU pin failed"); }
@@ -285,7 +287,114 @@ static void run_handoff(std::size_t steps, int peer)
     Measure timer(false);
     timer.begin(); exchange(steps); timer.end();
     responder.join();
+    if (peer_after != peer) throw std::runtime_error("handoff responder moved");
     timer.emit(2 * steps, turn.load() == 0);
+}
+
+static std::int64_t nanos(Clock::duration d)
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(d).count();
+}
+
+static void run_sharing(std::size_t steps, int peer, unsigned line, const std::string &layout)
+{
+    using Counter = std::atomic<std::uint64_t>;
+    alignas(256) Counter counters[64]{};
+    auto &a = counters[0];
+    auto &b = counters[layout == "true" ? 0 : layout == "false" ? 1 : line / sizeof(Counter)];
+    if (!a.is_lock_free() || sizeof(Counter) * 2 > line || line % sizeof(Counter))
+        throw std::runtime_error("unsupported atomic layout");
+    a.store(0); b.store(0);
+    alignas(256) std::atomic<int> ready{0};
+    alignas(256) std::atomic<bool> go{false};
+    auto add = [](Counter &c, std::size_t n) {
+        while (n--) c.fetch_add(1, std::memory_order_relaxed);
+    };
+    Clock::time_point peer_start, peer_end;
+    int peer_after = -1;
+    std::thread worker([&] {
+        if (!pin(peer)) { ready.store(-1); return; }
+        add(b, 1024);
+        ready.store(1);
+        while (!go.load(std::memory_order_acquire)) {}
+        peer_start = Clock::now();
+        add(b, steps);
+        peer_end = Clock::now();
+        peer_after = current_cpu();
+    });
+    add(a, 1024);
+    while (!ready.load()) {}
+    if (ready.load() < 0) { worker.join(); throw std::runtime_error("peer pin failed"); }
+    int first = current_cpu();
+    go.store(true, std::memory_order_release);
+    auto start = Clock::now();
+    add(a, steps);
+    auto end = Clock::now();
+    worker.join();
+    auto expected = steps + 1024;
+    if ((&a == &b ? a.load() != 2 * expected : a.load() != expected || b.load() != expected)
+        || peer_after != peer) throw std::runtime_error("counter or peer check failed");
+    auto overlap = nanos(std::min(end, peer_end) - std::max(start, peer_start));
+    if (overlap <= 0) throw std::runtime_error("workers did not overlap; increase --steps");
+    std::cout << "{\"units\":" << 2 * steps << ",\"elapsed_ns\":" << nanos(std::max(end, peer_end) - std::min(start, peer_start))
+              << ",\"anchor_ns\":" << nanos(end-start) << ",\"peer_ns\":" << nanos(peer_end-peer_start)
+              << ",\"overlap_ns\":" << overlap << ",\"peer_after\":" << peer_after
+              << ",\"cycles\":null,\"cpu_before\":" << first << ",\"cpu_after\":" << current_cpu() << "}\n";
+}
+
+static void run_batch(std::size_t rounds, int peer, unsigned line, unsigned lines, const std::string &mode)
+{
+    const unsigned stride = line / sizeof(std::uint64_t);
+    std::vector<std::uint64_t> buffer(std::size_t(lines) * stride + stride, 1);
+    void *base = buffer.data();
+    auto space = buffer.size() * sizeof(std::uint64_t);
+    if (!std::align(line, std::size_t(lines) * line, base, space)) throw std::runtime_error("alignment failed");
+    auto *data = static_cast<volatile std::uint64_t *>(base);
+    alignas(256) std::atomic<int> published{0};
+    alignas(256) std::atomic<int> consumed{0};
+    const int warm = 16, total = static_cast<int>(rounds) + warm;
+    const bool write = mode == "peer-write", read = mode == "peer-read";
+    const bool local = mode == "self-read", timer_only = mode == "timer";
+    auto scan = [&] {
+        std::uint64_t sum = 0;
+        for (unsigned i = 0; i < lines; ++i) sum += data[i * stride];
+        return sum;
+    };
+    int peer_after = -1;
+    std::thread producer([&] {
+        if (!pin(peer)) { published.store(-1); return; }
+        for (int r = 1; r <= total; ++r) {
+            while (consumed.load(std::memory_order_acquire) != r - 1) {}
+            if (write) for (unsigned i = 0; i < lines; ++i) data[i * stride] = r;
+            if (read) scan();
+            published.store(r, std::memory_order_release);
+        }
+        peer_after = current_cpu();
+    });
+    const int first = current_cpu();
+    bool valid = true;
+    Clock::duration elapsed{};
+    Clock::time_point batch_start;
+    for (int r = 1; r <= total; ++r) {
+        if (r == warm + 1) batch_start = Clock::now();
+        int seen;
+        do { seen = published.load(std::memory_order_acquire); } while (seen != r && seen >= 0);
+        if (seen < 0) { producer.join(); throw std::runtime_error("peer pin failed"); }
+        if (local) scan();
+        auto start = Clock::now();
+        auto sum = timer_only ? 0 : scan();
+        auto stop = Clock::now();
+        if (r > warm) elapsed += stop - start;
+        valid &= timer_only || sum == std::uint64_t(lines) * (write ? r : 1);
+        consumed.store(r, std::memory_order_release);
+    }
+    const auto batch_end = Clock::now();
+    producer.join();
+    if (!valid || peer_after != peer || nanos(elapsed) <= 0) throw std::runtime_error("batch validation failed");
+    std::cout << "{\"units\":" << rounds << ",\"elapsed_ns\":" << nanos(elapsed)
+              << ",\"exchange_ns\":" << nanos(batch_end - batch_start)
+              << ",\"peer_after\":" << peer_after << ",\"cycles\":null,\"cpu_before\":" << first
+              << ",\"cpu_after\":" << current_cpu() << "}\n";
 }
 
 static void run_returns(std::size_t steps, unsigned depth, bool deep)
@@ -363,6 +472,9 @@ static void run_fma(std::size_t steps, unsigned seed, const std::string &name)
 }
 
 // Internal protocol used by probe.py. Python validates dimensions before launch.
+#ifdef PRF_SWEEP
+#include "prf_driver.hpp"
+#else
 int main(int argc, char **argv)
 {
     try {
@@ -374,6 +486,8 @@ int main(int argc, char **argv)
         unsigned seed = std::stoul(argv[5]);
         const std::string variant = argv[9];
         if (mode == "handoff" && peer >= 0 && cpu >= 0 && peer != cpu) run_handoff(steps, peer);
+        else if (mode == "sharing") run_sharing(steps, peer, std::stoul(argv[7]), variant);
+        else if (mode == "batch") run_batch(steps, peer, std::stoul(argv[7]), std::stoul(argv[6]), variant);
         else if (mode == "cache" || mode == "window")
             run_memory(mode, steps, seed, std::stoul(argv[6]), std::stoul(argv[7]), std::stoul(argv[8]), variant == "gpr");
         else if (mode == "branch") run_branch(steps, seed, variant == "shuffled");
@@ -387,3 +501,4 @@ int main(int argc, char **argv)
         return 2;
     }
 }
+#endif
