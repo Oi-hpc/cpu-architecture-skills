@@ -1,9 +1,11 @@
 ---
 name: cpu-microarch-probe
-description: 在陌生 x86 或 Arm 平台上用原生微基准、拓扑、编译器调度模型和性能计数器逆向 CPU 微架构，测量执行单元、发射吞吐、SIMD、乱序窗口、寄存器重命名容量、分支预测、缓存和访存延迟。适用于为 gem5 校准单核参数，以及设计检验 SoC 共享缓存、一致性、NUMA 互连、内存控制器和 I/O 的对照实验。
+description: 用原生微基准和 PMU 逆向 x86 或 Arm 的执行吞吐、分支、重命名、乱序窗口、缓存与地址翻译。支持单平台 CPU 深度评测、架构图与离线报告，AArch64 同核双线程和转发矩阵，以及 gem5 约束和 SoC 共享资源的对照实验。
 ---
 
 # CPU 与 SoC 微架构实测
+
+做单平台评测、架构图或复用旧数据时，先看[单平台采集、图表与完整性检查](references/single-platform.md)。有 `profile.json` 时可在工作站直接运行 `python -B scripts/uarch_report.py --profile 画像目录 --out 新报告目录`。已有数据先复算再决定补测项。架构图的估算值用 `~`，保留测量区间和换算假设。
 
 先分清是给已知设计测参数，还是要在几种设计之间作判断。测参数时，选一个能把资源从够用推到不足的软件变量。判别设计时，先写出各候选在同一组对照下会给出什么不同结果。如果所有候选都符合观测，继续寻找能区分它们的条件。如果全都不符，重新检查实验假设和遗漏的机制。[杰哥《CPU 微架构逆向方法学》](https://jia.je/hardware/2024/12/27/cpu-uarch-reverse-engineering-methodology/)
 
@@ -21,6 +23,8 @@ python3 -B scripts/probe.py cache --sizes-kib 32,512,8192 --out cache.json
 先读 `host.json` 中的 ISA、允许的 CPU、核型、SMT 兄弟、缓存共享掩码和 NUMA。选择一个空闲物理核并记录内存放置，在后续命令加 `--cpu N`。异构平台按核型单独测。绑定、PMU、页大小、虚拟化或翻译执行的判别方法见[平台说明](references/platforms.md)。没有编译器时仍可交付发现的拓扑和待测项。
 
 ## 按问题选实验
+
+在 AArch64 上估计调度、加载和存储窗口时，先读[队列压力与指令重排对照](references/queue-pressure.md)。在空闲物理核和跨 LLC 控制核上运行 `numactl -C 36,94 -m 0 python3 -B scripts/queues.py --cpu 36 --control 94 --out pressure`，或给完整画像加 `--queue-control 94`。核号和内存节点按拓扑替换。先检查随机链终点、指令数、有效配对和额外补填，再对照等待操作放在前后两种安排，报告可复现的区间。并行随机链只用于估计可利用的并行度。
 
 在原生 AArch64 或 x86-64 Linux 上，`python3 -B scripts/profile.py --cpu 32 --out core-profile` 可以一次采集拓扑、寄存器写入窗口、缓存依赖延迟、分支、嵌套返回、存储转发和标量 FMA。将 32 换成目标核，输出使用新目录。`profile.json` 汇总有单位的实测结果及不可用项。只研究寄存器时运行 `python3 -B scripts/prf.py --cpu 32 --out prf-run`，会自动加入本机支持的指令、半数 NOP 和混合目的类型。输出中各字段和复核方法见[寄存器重命名容量](references/register-capacity.md)。
 
@@ -48,6 +52,18 @@ python3 -B scripts/probe.py cache --sizes-kib 32,512,8192 --out cache.json
 | ROB 在不同指令组成与排列下的有效窗口 | [rob.py 的同组成对照与已知 gem5 配置验证](references/rob.md) |
 | 代码布局对预测的影响、模型能否预测变化方向 | [history.py 配对布局与 history_compare.py 模型验收](references/branch-history-layout.md) |
 | 核间交接延迟矩阵 | [handoff_matrix.py 的拓扑选点、双向测量和计时边界](references/handoff-matrix.md) |
+
+## 方向模式、间接目标与地址翻译
+
+在 AArch64 或 x86-64 原生 Linux 上，先选空闲核，执行 `python3 -B scripts/strategy.py --cpu 32 --out strategy-run --trials 7 --require-pmu`。五组实验依次测方向学习、间接跳转、页布局、前端取指和嵌套调用。要纳入单核画像，可给 `profile.py` 加 `--strategies`。未核实 2 MiB THP 可加 `--base-only`。4 KiB 基页或 64 B 行不满足时跳过翻译组，保留失败原因和其他已完成的组。
+
+用 `--tests tlb --pte-groups` 单独比较拆分后的 4 KiB 页在不同权限分组和对齐下的表现。校准前阅读[对照设计、复核命令和判读边界](references/strategies.md)，尤其注意全窗口误预测的分母、THP 核验及同 L3 活动。先查 `summary.json` 的缺测，再看各组 `score.json` 中的配对差和原始计数。
+
+## 用对照排除错误解释
+
+先看[机制判别实验与适用条件](references/contrasts.md)。Linux 上用 `python3 -B scripts/contrast.py --cpu 36 --control 22 --panels walk,early,late --out compare` 检查并行访问、翻译和分支恢复。核号按实际拓扑替换。按需加 `split`、`write`、`probe`、`distance`、`fixed`、`cache` 或 `mix`。其中 `cache` 的几何和计数器有专门要求，`mix` 限 AArch64。多核用 `contrast_load.py`，只在有空闲物理核时单独运行。
+
+先验收工作量、输出、干扰和正负对照，再读 `contrasts.json`。分开记录“某种机制解释了事件变化”和“改动改善了其他负载的周期”。若两者相反，保留实验，继续查上下游时序。
 
 ## 从一个核扩展到 SoC
 
