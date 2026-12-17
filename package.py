@@ -15,7 +15,8 @@ ASSETS = "522cdfcb4f2c7d8f91d65a66bf37a1665fec41c24ff585cbce2f565b2f443b8f"
 TOP = {".gitattributes", ".gitignore", "CHANGELOG.md", "LICENSE", "README.md", "check.py", "package.py"}
 SOURCE = re.compile(
     r"SKILL\.md|agents/openai\.yaml|references/[\w-]+\.md|tests/test_\w+\.py|"
-    r"scripts/\w+\.(?:py|c|cpp|h|hpp)|scripts/report_assets/(?:report\.(?:js|css)|export\.cjs)"
+    r"scripts/\w+\.(?:py|c|cpp|h|hpp)|scripts/export_branchhist\.ps1|"
+    r"scripts/report_assets/(?:report\.(?:js|css)|export\.cjs)"
 )
 
 

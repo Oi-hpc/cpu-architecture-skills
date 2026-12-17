@@ -1,129 +1,156 @@
-"""Single-core logical data paths. Geometry never encodes physical port counts."""
-from uarch_figures import frame, rect, line, text, esc, INK, MUTED
+"""Capacity schematic. Never infer hardware counts from measured instruction rates."""
+from re import fullmatch
+from unicodedata import east_asian_width
+
+from uarch_figures import frame, rect, text, esc, INK, MUTED
+
+QUEUE = "#ffd3d1"
+PIPE = "#daebff"
+CTRL = "#ffebce"
+TLB = "#ffd199"
+WIRE = "#233943"
+BORDER = 'stroke="#65585a" stroke-width="1.1"'
 
 
 def diagram(spec):
     labels = spec.get("labels", {})
-    # All dimensions in the same coordinate system as the downloadable SVG.
-    out = [
-        '<defs><marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">'
-        '<path d="M0 0 L7 3.5 L0 7 Z" fill="#486478"/></marker></defs>'
-    ]
+    links = spec.get("links", {})
+    units = spec.get("units", {})
+    names = spec.get("names", {})
+    arm = spec.get("isa", "").lower() in ("aarch64", "arm64")
+    sve = arm and any(k in labels or k in units for k in ("sve", "sve_rf", "pred"))
+    out = ['<defs><marker id="tip" markerWidth="6" markerHeight="6" refX="5" '
+           'refY="3" orient="auto-start-reverse"><path d="M0 0 L6 3 L0 6Z" '
+           f'fill="{WIRE}"/></marker></defs>']
 
-    def region(x, y, w, h, color, label, tag, ink):
-        out.extend(
-            [
-                rect(x, y, w, h, color, 'rx="10"'),
-                text(x + 17, y + 28, label, 20, ink, "start", 700),
-                text(x + w - 17, y + 27, tag, 14, ink, "end", 650),
-            ]
-        )
+    def wire(d, both=False):
+        start = 'marker-start="url(#tip)"' if both else ''
+        out.append(f'<path d="{d}" fill="none" stroke="{WIRE}" stroke-width="1.55" '
+                   f'marker-end="url(#tip)" {start}/>')
 
-    def arrow(coords, uncertain=False):
-        dash = 'stroke-dasharray="6 5"' if uncertain else ""
-        out.append(
-            f'<path d="{coords}" stroke="#486478" stroke-width="2" fill="none" marker-end="url(#tip)" {dash}/>'
-        )
+    def fit(x, y, width, value, size=16, weight=500):
+        length = sum(1.02 if east_asian_width(c) in "WF" else .57 for c in value)
+        return text(x, y, value, min(size, (width-8)/max(1, length)), INK, "middle", weight)
 
-    def box(key, x, y, w, title, fill="#ffffff", h=59):
-        val = labels.get(key)
-        if val is None:
-            val = ["待测", "open"]
-        label, flag = val
-        if flag == "estimate" and "~" not in label:
-            label = "~" + label
-        color = {"os": "#265a91", "measure": "#086e66", "estimate": "#99510c", "open": "#647585"}[
-            flag
-        ]
-        dash = 'stroke-dasharray="6 3"' if flag in ("estimate", "open") else ""
-        group = [
-            rect(x, y, w, h, fill, f'rx="4" stroke="{color}" stroke-width="1.4" {dash}'),
-            text(x + w / 2, y + h / 2 - 5, title, 17, INK, "middle", 650),
-            text(x + w / 2, y + h / 2 + 17, label, 16, color, "middle", 600),
-        ]
-        anchor = spec.get("links", {}).get(key)
-        name = esc(title + " · " + label)
-        out.append(
-            (f'<a href="#{esc(anchor)}">' if anchor else "<g>")
-            + f"<title>{name}</title>"
-            + "".join(group)
-            + ("</a>" if anchor else "</g>")
-        )
+    def capacity(key):
+        # Old bundles may carry arbitrary experiment prose, even under "estimate".
+        val, kind = labels.get(key, ("", "open"))
+        if kind not in ("os", "estimate", "spec"):
+            return ""
+        if not fullmatch(r"~?\d+(?:\.\d+)?\s*(?:[KMG]iB|B|项|路|层|位|项可分配)?(?: · \d+ 路)?[？?]?", val):
+            return ""
+        return ("~" if kind == "estimate" and not val.startswith("~") else "") + val
 
-    out.extend(
-        [
-            text(10, 29, spec["title"], 24, INK, "start", 750),
-            text(1430, 27, "单个物理核的逻辑数据通路", 16, MUTED, "end", 600),
-        ]
-    )
-    region(6, 49, 1110, 243, "#fff5d8", "前端", "FRONT END", "#835309")
-    region(6, 300, 1110, 411, "#e3f5ed", "乱序执行引擎", "OUT-OF-ORDER ENGINE", "#136654")
-    region(1124, 49, 310, 662, "#eaeefa", "存储层次", "MEMORY", "#434d89")
-    region(6, 719, 1428, 88, "#f2f5f8", "数据来源", "LEGEND", "#36546b")
-    # The orange region models instruction delivery; the inventory supplies L1 geometry.
-    box("btb", 25, 97, 255, "分支目标缓冲区  ·  BTB")
-    box("direction", 25, 176, 255, "条件分支预测")
-    box("icache", 360, 92, 420, "L1 指令缓存")
-    box("decode", 360, 174, 420, "取指与译码")
-    box("itlb", 839, 92, 254, "指令地址翻译  ·  ITLB")
-    if "jump" in labels:
-        box("jump", 839, 174, 254, "直接跳转吞吐")
+    def group(key, children, summary):
+        href = links.get(key)
+        tag = "a" if href else "g"
+        ref = f' href="#{esc(href)}"' if href else ""
+        out.append(f'<{tag}{ref} data-block="{esc(key)}"><title>{esc(summary)}</title>'
+                   + "".join(children) + f"</{tag}>")
+
+    def box(key, x, y, w, h, title, fill=QUEUE, size=16):
+        value = capacity(key)
+        name = names.get(key, title) if key in ("sve_rf", "vec", "fp", "pred", "l3") else title
+        caption = name + ("   " + value if value else "")
+        body = [rect(x, y, w, h, fill, BORDER)]
+        mid, cy = x+w/2, y+h/2
+        if value and h >= 49:
+            body += [fit(mid, cy-4, w, name, size, 600), fit(mid, cy+16, w, value, size)]
+        else:
+            body.append(fit(mid, cy+5.5, w, caption, size, 600))
+        group(key, body, caption)
+
+    def bank(key, x, y, w, heading, cell, color=PIPE):
+        count = units.get(key)
+        if count is None:
+            wire(f"M{x+w/2} {y-22} v21")
+            box(key, x, y, w, 52, heading, color)
+            return
+        if type(count) is not int or not 1 <= count <= 12:
+            raise ValueError("expected an explicit integer execution-unit estimate")
+        pitch = w/count
+        caption = f"{heading}   × ~{count}"
+        body = [rect(x, y, w, 52, "#f7fbfe", BORDER),
+                fit(x+w/2, y+15, w, caption, 16, 600)]
+        for i in range(count):
+            mid = x + pitch*(i+.5)
+            wire(f"M{mid} {y-22} v21")
+            body.extend([rect(mid-pitch/2, y+22, pitch, 30, color, BORDER),
+                         fit(mid, y+43, pitch-4, cell, 15, 600)])
+        group(key, body, caption)
+
+    # Control flow, retirement feedback and the two L1 paths to unified L2.
+    out.extend([text(208, 29, spec["title"], 26, INK, "start", 700),
+                rect(208, 42, 1020, 202, "#fff6d7"),
+                rect(0, 254, 1228, 385, "#ddf8e9"),
+                rect(1236, 408, 204, 389, "#ece6ff"),
+                rect(838, 639, 398, 158, "#ece6ff"),
+                '<path d="M907 79 H1328 V457 M1395 478 H1425 V755 H1207" '
+                'fill="none" stroke="#aaa9f3" stroke-width="15"/>'])
+    out.append(text(1023, 151, "前端", 24, "#865212", "start", 700))
+    out.append(rect(222, 55, 247, 176, CTRL, BORDER))
+    out.append(fit(345, 80, 236, "分支预测器", 18, 650))
+    for i, (key, name) in enumerate((("direction", "方向预测"), ("btb", "分支目标缓冲区  BTB"),
+                                      ("ras", "返回地址栈  RAS"))):
+        box(key, 231, 90+i*44, 229, 44, name)
+    box("itlb", 541, 55, 125, 50, "ITLB", TLB)
+    box("icache", 666, 55, 275, 50, "L1 指令缓存")
+    wire("M469 79 H540")
+    for i, (key, name) in enumerate((("decode", "取指与译码"), ("rename", "重命名与分派"))):
+        box(key, 522, 124+i*63, 438, 44, name, CTRL, 18)
+    wire("M741 105 V123")
+    wire("M741 168 V186")
+    wire("M741 231 V266")
+    box("rat", 1023, 187, 189, 44, "寄存器映射表")
+    wire("M961 209 H1022", True)
+    wire("M1117 267 V232")
+    out.append(text(1130, 254, "退休", 15, INK))
+    box("rob", 16, 267, 1196, 40, "重排序缓冲区  ROB", QUEUE, 18)
+    wire("M741 307 V327")
+
+    # One register/forwarding group. The views do not imply disjoint banks.
+    out.append(rect(16, 328, 1196, 101, CTRL, BORDER))
+    out.append(fit(614, 351, 1160, "物理寄存器与数据转发", 17, 650))
+    box("flags", 25, 360, 142, 60, "条件码 NZCV" if arm else "条件码")
+    box("gpr", 167, 360, 229, 60, "整数寄存器")
+    if sve:
+        if "fp" in labels:
+            box("fp", 396, 360, 138, 60, "浮点")
+            box("vec", 534, 360, 166, 60, "NEON · V")
+        else:
+            box("vec", 396, 360, 304, 60, "FP / NEON · V")
+        box("sve_rf", 700, 360, 278, 60, "SVE · Z")
+        box("pred", 978, 360, 225, 60, "SVE 谓词 · P")
     else:
-        box("ras", 839, 174, 254, "返回预测  ·  RAS")
-    box("rename", 360, 253, 420, "寄存器重命名与分派", "#fffdf4", 58)
-    arrow("M280 126 H359")
-    arrow("M152 176 V157")
-    arrow("M839 122 H781")
-    arrow("M570 151 V173")
-    arrow("M570 233 V252")
-    arrow("M839 204 H781", True)
-    arrow("M570 311 V345")
-    box("rob", 25, 346, 1068, "重排序缓冲区  ·  ROB", "#fff3ee", 56)
-    for x in (187, 552, 923):
-        arrow(f"M{x} 402 V421")
-    box("gpr", 25, 422, 325, "整数物理寄存器  ·  PRF")
-    box("vec", 375, 422, 354, "浮点与向量物理寄存器")
-    box("agu", 754, 422, 339, "地址生成与访存分派")
-    for x in (187, 552, 923):
-        arrow(f"M{x} 481 V503", True)
-    box("intq", 25, 504, 325, "整数调度窗口")
-    box("fpq", 375, 504, 354, "浮点调度窗口")
-    box("ldq", 754, 504, 160, "加载队列")
-    box("stq", 933, 504, 160, "存储队列")
-    for x, u, v in ((187, 102, 273), (552, 460, 644)):
-        out.append(line(x, 563, x, 579, "#486478", 'stroke-width="2"'))
-        arrow(f"M{x} 579 H{u} V595", True)
-        arrow(f"M{x} 579 H{v} V595", True)
-    for x in (834, 1013):
-        arrow(f"M{x} 563 V595")
-    box("add", 25, 596, 155, "整数 ADD", "#f9fffc")
-    box("mul", 195, 596, 155, "整数 MUL", "#f9fffc")
-    box("neon", 375, 596, 170, "NEON", "#f9fffc")
-    box("sve", 559, 596, 170, "SVE", "#f9fffc")
-    box("load", 754, 596, 160, "64 位读", "#f9fffc")
-    box("store", 933, 596, 160, "64 位写", "#f9fffc")
-    out.append(text(28, 691, "执行单元按指令类型分组。虚线表示推测的连接关系，实际端口数量尚未确定。", 16, "#285a4f"))
-    box("l2", 1144, 92, 270, "统一 L2 缓存", "#fafbff")
-    box("l3", 1144, 212, 270, "共享 L3 缓存", "#fafbff")
-    box("memory", 1144, 325, 270, "大工作集随机加载", "#fafbff")
-    box("dtlb", 1144, 504, 270, "数据地址翻译  ·  DTLB")
-    box("dcache", 1144, 596, 270, "L1 数据缓存", "#fafbff")
-    arrow("M780 105 H810 V85 H1116 V121 H1143")
-    arrow("M1279 151 V211")
-    arrow("M1279 271 V324")
-    arrow("M1279 563 V595")
-    arrow("M1093 625 H1143")
-    arrow("M834 655 V671 H1115 V638 H1143")
-    arrow("M1414 625 H1425 V121 H1415")
-    out.append(text(1292, 183, "多核共享", 15, "#565c8b"))
-    out.append(text(1276, 424, "随机指针链", 16, "#4a597c", "middle", 650))
-    out.append(text(1276, 451, "延迟包含地址翻译开销", 15, MUTED, "middle"))
-    for x, c, s in [
-        (25, "#265a91", "系统报告"),
-        (226, "#086e66", "直接测量"),
-        (389, "#99510c", "实测推算"),
-        (554, "#647585", "待验证"),
-    ]:
-        out.extend([rect(x, 765, 13, 13, c), text(x + 21, 778, s, 16, c, "start", 600)])
-    out.append(text(1413, 779, spec.get("legend", "窗口按填充指令计。吞吐按目标指令 / 周期计。"), 16, MUTED, "end"))
-    return frame(1440, 815, spec["title"], out)
+        box("fp", 396, 360, 355, 60, "标量浮点")
+        box("vec", 751, 360, 452, 60, "NEON · V" if arm else "向量寄存器")
+    for x in (97, 285, 514, 736, 938, 1090):
+        wire(f"M{x} 429 V454")
+    box("intq", 16, 455, 396, 44, "整数调度器", QUEUE, 17)
+    box("fpq", 432, 455, 400, 44, "浮点与向量调度器", QUEUE, 17)
+    box("memq", 852, 455, 360, 44, "访存调度器", QUEUE, 17)
+    bank("alu", 16, 521, 396, "整数算术逻辑单元", "ALU")
+    box("mul", 16, 579, 194, 32, "整数乘法", PIPE)
+    box("branch", 218, 579, 194, 32, "分支执行", PIPE)
+    bank("vector", 432, 521, 400, names.get("vector", "浮点与向量执行"), "FP/Vec")
+    if sve:
+        box("wide", 432, 579, 400, 32, names.get("wide", "SVE 向量通路"), PIPE)
+    bank("agu", 852, 521, 360, "地址生成单元", "AGU", "#cfedcf")
+    wire("M942 573 V599")
+    wire("M1122 573 V599")
+    out.append(rect(852, 600, 360, 97, CTRL, BORDER))
+    out.append(fit(1032, 623, 350, "加载与存储单元  LSU", 17, 650))
+    box("ldq", 861, 632, 171, 56, "加载队列  LQ")
+    box("stq", 1032, 632, 171, 56, "存储队列  SQ")
+    wire("M1064 698 V724", True)
+    box("dtlb", 852, 725, 119, 60, "DTLB", TLB)
+    box("dcache", 971, 725, 241, 60, "L1 数据缓存")
+    box("l2", 1248, 439, 156, 81, "统一 L2 缓存")
+    wire("M1326 521 V567", True)
+    box("l3", 1248, 568, 156, 81, "L3 缓存")
+    out.append(text(18, 677, "乱序执行引擎", 24, "#165e4e", "start", 700))
+    out.append(text(1422, 786, "存储子系统", 22, "#504786", "end", 700))
+    out.append(text(18, 735, "~ 表示估算，？表示证据有限。未标数量的模块仅表示功能。", 16, MUTED))
+    out.append(text(18, 767, "方格表示等效执行通路，不同位宽可复用同一组硬件。" +
+                    ("V 与 Z 是重叠的寄存器视图，容量不能相加。" if sve else ""), 16, MUTED))
+    return frame(1440, 806, spec["title"], out)

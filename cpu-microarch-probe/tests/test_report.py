@@ -24,13 +24,52 @@ from uarch_report import page, matrix, curve, series, render
 
 
 class ReportTests(unittest.TestCase):
+    def test_schematic_uses_only_structural_estimates(self):
+        slots = dict(vec=["(8, 12] 次", "measure"], sve_rf=["12 项可分配", "estimate"],
+                     pred=["未定", "open"], sve=["1.25 条/周期", "measure"],
+                     decode=["~3 条/周期", "estimate"], ras=["未定", "open"])
+        svg = diagram(dict(title="Arm", isa="aarch64", labels=slots, rates={"sve": 1.25},
+                           units={"vector": 3}, links={"sve_rf": "writes", "vector": "arithmetic"}))
+        items = {el.get("data-block"): el for el in ET.fromstring(svg).iter() if el.get("data-block")}
+        for metric in ("1.25", "周期", "(8, 12]", "未定", "吞吐"):
+            self.assertNotIn(metric, svg)
+        self.assertIn("~12 项可分配", svg)
+        self.assertEqual(svg.count(">FP/Vec<"), 3)
+        self.assertEqual(items["sve_rf"].get("href"), "#writes")
+        self.assertEqual(items["vector"].get("href"), "#arithmetic")
+        with self.assertRaises(ValueError):
+            diagram(dict(title="invalid", units={"alu": 2.5}))
+        other = diagram(dict(title="x86", isa="x86_64", labels={"vec": slots["vec"]}))
+        for word in ("NEON", "SVE", "NZCV", "1.25"):
+            self.assertNotIn(word, other)
+
+    def test_sve_probe_preserves_uncertainty(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            prf = root / "prf"
+            prf.mkdir()
+            (root / "inventory.json").write_text('{"machine":"aarch64"}')
+            (root / "profile.json").write_text('{"cpu":0,"probes":{"prf":{"status":"measured"}}}')
+            (prf / "manifest.json").write_text('{"sve_vl_bytes":64}')
+            score = dict(inference={"sve": dict(status="unresolved", first_slow_writes_open_closed=None)},
+                         trials=3, unit="cycles/load", curves=[
+                             dict(variant="sve", gap=i, slow=2, slow_min=1, slow_max=3) for i in (0, 8)])
+            (prf / "score.json").write_text(json.dumps(score))
+            arch = adapt(root)["pages"][0]["figures"][0]
+            self.assertIn("512 位", arch["names"]["sve_rf"])
+            self.assertEqual(arch["links"]["sve_rf"], "prf-sve")
+            self.assertEqual(arch["labels"]["sve_rf"][1], "open")
+            self.assertNotIn("sve", arch["labels"])
+
     def test_estimate_marker(self):
         svg = diagram(
             dict(title="test", labels={"rob": ["64", "estimate"], "add": ["1.25", "measure"]})
         )
-        self.assertIn(">~64<", svg)
-        self.assertIn(">1.25<", svg)
-        self.assertNotIn("~1.25", svg)
+        # Inspect visible labels, whether a block uses one line or two.
+        visible = [t.text for t in ET.fromstring(svg).iter("{http://www.w3.org/2000/svg}text")]
+        self.assertEqual(sum(v.endswith("~64") for v in visible), 1)
+        self.assertNotIn("1.25", svg)
+        self.assertNotIn("~1.25", "".join(visible))
 
     def test_smt_denominators(self):
         names = ["frontend", "memory", "rename"]

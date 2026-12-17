@@ -11,6 +11,8 @@ description: 用原生微基准和 PMU 逆向 x86 或 Arm 的执行吞吐、分�
 
 设计探针时写清目标部件、待测硬件量、施压代码、预计触发瓶颈的条件、软件变量与硬件量的换算关系，以及可观察的周期或 PMU 指标。例如逐渐增加两条独立慢加载之间的填充指令，看两次加载何时失去重叠。这个间隔能估计有效乱序窗口。要归为 ROB 容量，还需核实微操作拆分并改变填充类型，检查寄存器和调度队列是否先满。用最终 ELF 的反汇编检查编译和链接结果，涉及内存映射时核对实际页面。区分芯片文档、OS 报告、直接测量、模型推断和未知项，保留核型、固件与 SMT 条件。
 
+AArch64 上进一步判别执行资源、浮点排队、混合写入、同核竞争和页间距效应，见[执行、排队与翻译的鉴别实验](references/pressure-controls.md)。
+
 ## 在目标机开始
 
 在目标机的可写实验目录运行探针。可以用安装目录中 `scripts/probe.py` 的绝对路径，也可以把整个 `scripts/` 复制到实验目录。远程工作沿用该机器已有的连接方式。下例采用复制后的相对路径，JSON 留在实验目录。Windows 通常用 `python` 代替 `python3`。
@@ -54,6 +56,8 @@ python3 -B scripts/probe.py cache --sizes-kib 32,512,8192 --out cache.json
 | 核间交接延迟矩阵 | [handoff_matrix.py 的拓扑选点、双向测量和计时边界](references/handoff-matrix.md) |
 
 ## 方向模式、间接目标与地址翻译
+
+复测 Chips and Cheese 条件分支曲面或判断训练、代码位置与输入排列的影响时，先读[原版 BranchHistoryTest 和同地址计数对照](references/branchhist.md)。用 `scripts/export_branchhist.ps1` 导出完整 AArch64 测试，`scripts/branchhist.py` 复核原版输出、采集和重算配对计数。跨架构的快速扫描使用下面的入口。
 
 在 AArch64 或 x86-64 原生 Linux 上，先选空闲核，执行 `python3 -B scripts/strategy.py --cpu "$CPU" --out strategy-run --trials 7 --require-pmu`。五组实验依次测方向学习、间接跳转、页布局、前端取指和嵌套调用。要纳入单核画像，可给 `profile.py` 加 `--strategies`。未核实 2 MiB THP 可加 `--base-only`。4 KiB 基页或 64 B 行不满足时跳过翻译组，保留失败原因和其他已完成的组。
 

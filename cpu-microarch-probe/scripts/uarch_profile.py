@@ -40,7 +40,8 @@ def inventory_labels(inv, cpu):
                 and c["size"][:-1].isdigit()
                 and kib != int(c["size"][:-1])
             ):
-                label += f" · 几何 {kib/1024:g} MiB"
+                labels[key] = [f"{kib/1024:g} MiB · {c['ways']} 路？", "estimate"]
+                continue
             elif int(c["ways"]) > 0:
                 label += f" · {c['ways']} 路"
         labels[key] = [label, "os"]
@@ -133,6 +134,7 @@ def adapt(root, name=None):
     cpu = int(profile["cpu"])
     inv = take("inventory.json")
     labels = inventory_labels(inv, cpu)
+    names = {}
     host = name or (inv.get("machine") or "CPU")
     probes = profile["probes"]
     missing = [k for k, r in probes.items() if r["status"] != "measured"] + profile.get(
@@ -222,8 +224,8 @@ def adapt(root, name=None):
                 if len(steps) == 1:
                     lo, hi = steps[0]
                     labels[{"add_wait": "intq", "fadd_wait": "fpq", "nop": "rob"}.get(k, k)] = [
-                        f"有效窗口 ({lo}, {hi}]",
-                        "measure",
+                        f"{(lo+hi+1)//2} 项" + ("可分配" if k in ("gpr", "vec") else ""),
+                        "estimate",
                     ]
                     msg = f"两条独立慢加载在 ({lo}, {hi}] 条填充时出现持续减速。"
 
@@ -275,9 +277,15 @@ def adapt(root, name=None):
                 if not groups:
                     continue
                 msg = f"写入压力拐点 ({edge[0]}, {edge[1]}] 次写入。" if edge else "写入与稀释对照未能确定唯一拐点。"
-                if key in ("gpr", "vec") and edge:
-                    labels[key] = [f"({edge[0]}, {edge[1]}] 次写入", "measure"]
-                    links[key] = "prf-" + key
+                # The register write sweep and the FMLA throughput sweep have different units.
+                slot = "sve_rf" if key == "sve" else key
+                links[slot] = "prf-" + key
+                labels[slot] = ([f"{(edge[0]+edge[1]+1)//2} 项可分配", "estimate"]
+                                if edge and data["status"] == "dilution_supported" else ["", "open"])
+                if key == "sve" and (root / "prf/manifest.json").exists():
+                    vl = take("prf/manifest.json").get("sve_vl_bytes")
+                    if isinstance(vl, int) and vl > 0:
+                        names[slot] = f"SVE · Z {vl*8} 位"
                 pages.append(
                     page(
                         "prf-" + key,
@@ -334,7 +342,8 @@ def adapt(root, name=None):
             )
     links = {k: v for k, v in links.items() if any(p["id"] == v for p in pages)}
     intro = "部分测量未完成或样本不足，详见 " + ", ".join(missing) if missing else "已记录所选探针。空缺的结构仍待验证。"
-    arch = dict(kind="architecture", title=host + " · 可观测资源", labels=labels, links=links)
+    arch = dict(kind="architecture", title=host + " · 单核微架构", labels=labels, links=links,
+                isa=inv.get("machine", ""), names=names)
     pages.insert(
         0,
         page(

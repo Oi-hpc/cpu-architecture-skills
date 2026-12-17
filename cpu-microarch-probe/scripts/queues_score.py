@@ -155,7 +155,7 @@ def score(out):
             excess_135=crossing(delta, 1.35),
         )
     summary = dict(
-        unit="open-closed gap in instructions; Nsq, _fixed and _late use dependent count",
+        unit="open-closed gap in instructions; Nsq, fp_*, _fixed and _late use dependent count",
         cpu=plan["options"]["cpu"],
         trials=trials,
         minimum_pairs=need,
@@ -175,7 +175,7 @@ def score(out):
         "# Queue pressure",
         "",
         f"CPU {summary['cpu']}, {trials} trials, at least {need} pairs per point.",
-        "Intervals are (lower, upper] in fillers or dependent operations for Nsq, _fixed and _late.",
+        "Intervals are (lower, upper] in fillers or dependent operations for Nsq, fp_*, _fixed and _late.",
         "A dash means insufficient evidence. These are timing transitions, not physical depths.",
         "",
         "| Kernel | Slow ×1.50 | Slow ×1.35 | (Slow − hot) ×1.35 |",

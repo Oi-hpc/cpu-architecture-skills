@@ -39,6 +39,37 @@ LATE = {n.replace("_fixed", "_late"): n for n in FIXED}
 LIMITS.update({n: FIXED[src] for n, src in LATE.items()})
 
 
+# Extended scans are opt-in, so the default suite remains usable without SVE.
+DEFAULT_VARIANTS = tuple(LIMITS)
+MIXES = {"xv": "xv", "xvpc": "xxxvvvppc", "vxpc": "vpxcvpxvx",
+         "xvpc_pad": "xxnxvvnvppcn", "xvp": "xxxvvvpp", "xc": "xxxc",
+         "pred": "p", "flags": "c"}
+# Same counts, but in a different order. Include a ready-first control.
+for total in (64, 80, 96, 104):
+    for order in ("head","tail","even"):
+        LIMITS[f"fp_{total}_{order}"] = total
+LIMITS.update({k:416 for k in MIXES})
+
+
+def extra(name, gap):
+    if name in MIXES:
+        seq = MIXES[name]
+        ops = {"x":"add x8,x1,#1", "v":"add v2.4s,v3.4s,v3.4s",
+               "p":"ptrue p0.s", "c":"cmp x1,x2", "n":"nop"}
+        # WHILELO would also update NZCV. Use a plain predicate write.
+        return [ops[seq[j%len(seq)]] for j in range(gap)]
+    _, num, order = name.split("_")
+    total = int(num)
+    def wait(j):
+        if order=="head":
+            return j < gap
+        if order=="tail":
+            return j >= total-gap
+        return (j+1)*gap//total != j*gap//total
+    return ["scvtf s1,w4"] + [
+        "fadd s2,s1,s3" if wait(j) else "fadd s4,s3,s3" for j in range(total)]
+
+
 def fixed(name, gap):
     # Hold work below the corresponding independent register or memory window.
     # All unblocked operations can issue without x4. No extra random B miss.
@@ -84,7 +115,9 @@ def kernel(name, gap):
         ops = fixed(src, gap)
         split = len(ops) - FIXED[src]
         body.extend(ops[:split] + ops[split + gap :] + ops[split : split + gap])
-    for i in range(0 if name in FIXED or name in LATE else gap):
+    if name not in DEFAULT_VARIANTS:
+        body.extend(extra(name,gap))
+    for i in range(0 if name in FIXED or name in LATE or name not in DEFAULT_VARIANTS else gap):
         load = f"ldr w8,[x2,#{64*(i%16)}]"
         store = f"str w6,[x2,#{1024+64*(i%16)}]"
         body.append(
@@ -153,8 +186,10 @@ def exports(root, gaps):
             yield name, gap, lines, trip
 
 
-def emit(out, gaps, names=LIMITS, streams=True, asmgen=None):
+def emit(out, gaps, names=DEFAULT_VARIANTS, streams=True, asmgen=None):
     cases, asm = [], [".text"]
+    if any("p" in MIXES.get(n,"") for n in names):
+        asm.append(".arch armv8.2-a+sve")
     header = ["typedef unsigned long (*fn)(unsigned long, unsigned *, unsigned *, unsigned *);"]
 
     def add(name, g, lines, trip, unroll=0):

@@ -20,11 +20,12 @@ figure,aside div{min-width:0;flex:1;position:relative}
 figcaption{font-weight:700;font-size:19px;border-top:3px solid #087c79;padding:11px 0 9px}
 svg{display:block;width:100%;height:auto}
 svg a:hover rect,svg a:focus rect{stroke-width:3}
+svg a[data-block]:hover text,svg a[data-block]:focus text{fill:#00645a;text-decoration:underline}
 svg [data-tip]:focus{outline:1px solid #be6829}
 svg [data-tip]{cursor:crosshair}
 button{cursor:pointer;position:absolute;right:0;top:12px;border:0;background:white;color:#486478;font-size:13px}
 button:hover{color:#087c79}
-figure:not(:has(figcaption)) button{top:0;right:28%;opacity:.75}
+figure:not(:has(figcaption)) button{top:0;right:4px;opacity:.75}
 aside{border-top:1px solid #cbd9df;padding:14px 0 12px;line-height:1.55;font-size:16px;color:#28465b}
 aside:empty{display:none}
 aside strong{color:#006a65;display:block;font-size:17px;margin-bottom:3px}

@@ -10,7 +10,7 @@ import re
 import subprocess
 
 from contrast import busy, domains, events, idle, sched
-from queues_asm import emit, LIMITS
+from queues_asm import emit, LIMITS, DEFAULT_VARIANTS, MIXES
 
 D = Path(__file__).resolve().parent
 GRID = "0,8,16,24,32,40,48,56,64,72,80,88,96,104,112,120,128,144,160,176,192,208,224,240,256,288,320,352,368,376,384,392,400,416,448,480"
@@ -138,7 +138,7 @@ def main():
     p.add_argument("--timeout", type=float, default=120)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--gaps", default=GRID)
-    p.add_argument("--variants", default=",".join(LIMITS))
+    p.add_argument("--variants", default=",".join(DEFAULT_VARIANTS))
     p.add_argument("--no-mlp", action="store_true")
     p.add_argument("--asmgen", type=Path, help="optional pinned team and author export directories")
     args = p.parse_args()
@@ -160,6 +160,12 @@ def main():
         and args.trials >= 3
     ):
         p.error("check seed/size/steps/trials")
+    if any("p" in MIXES.get(n,"") for n in names):
+        from ctypes import CDLL, c_ulong
+        aux = CDLL(None).getauxval
+        aux.restype = c_ulong
+        if not aux(16) & (1 << 22):
+            p.error("predicate variants require SVE")
     sib, group = domains(args.cpu)
     if args.control in group or not {args.control, args.cpu} <= os.sched_getaffinity(0):
         p.error("require both CPUs allowed and control outside measured LLC")

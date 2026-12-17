@@ -20,6 +20,8 @@ python3 -B scripts/strategy_score.py run/indirect
 
 ## 1. 方向学习
 
+要与 Chips and Cheese 的方向预测图比较时，另跑[原版计时和同地址配对实验](branchhist.md)。本节的短扫描使用不同循环、训练预算和对照序列。固定总工作量会让长序列重复次数更少，先控制预热圈数并检查最终分支地址，再解释退化位置。
+
 ```sh
 python3 -B scripts/strategy.py --cpu "$CPU" --tests direction --out dir-a --trials 7 --require-pmu
 python3 -B scripts/strategy.py --cpu "$CPU" --tests direction --out dir-b --trials 7 --require-pmu --branch-offset 16 --seed 101

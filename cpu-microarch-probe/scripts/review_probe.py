@@ -16,7 +16,7 @@ from strategy import topology, snapshot, changes, dump
 
 HERE = Path(__file__).resolve().parent
 FIELDS = "cpu begin end blocks cycles inst enabled running switches faults".split()
-PANELS = ("frontend", "memory", "rename", "forward")
+PANELS = ("frontend", "memory", "rename", "forward", "ports", "gradient")
 
 
 def kernels(out, panels, dense):
@@ -43,6 +43,9 @@ def kernels(out, panels, dense):
                 peer=kernel(t["name"],t["x"],asm[start:],t["reps"],t["work"],t["trip"],t["unit"])
             jobs.append([k,mode,light if mode=="tiny" else peer,0,0])
 
+    if set(panels) & {"ports", "gradient"}:
+        from issue_mix import build
+        build(kernel, basic, jobs, panels)
     if "rename" in panels:
         for name,op in (("mov","mov x4,x5"),("independent","mov x4,x1"),("add","add x4,x5,#1")):
             second="mov x5,x4" if name=="mov" else "mov x5,x2" if name=="independent" else "add x5,x4,#1"
@@ -140,6 +143,9 @@ def summarize(plan,rows):
             rate=u*v["blocks"]/v["cycles"]
             return 1/rate if t["unit"].startswith("cycles/") else rate
         result={"front":throughput(threads[0])}
+        if mode=="tiny" and "gradient" in plan.get("panels",[]):
+            p=plan["tasks"][peer]
+            result["peer_rate"]=threads[1]["blocks"]*p["reps"]*p["work"]/threads[1]["cycles"]
         # Only equivalent work may be combined. Use the union wall-clock interval.
         if mode!="tiny":
             span=max(v["end"] for v in threads)-min(v["begin"] for v in threads)
@@ -152,6 +158,8 @@ def summarize(plan,rows):
         t=plan["tasks"][idx]
         raw=list(values[i].values())
         p=dict(name=t["name"],x=t["x"],mode=mode,store=a,load=b,n=len(raw),unit=t["unit"])
+        if mode=="tiny" and "gradient" in plan.get("panels",[]):
+            p.update(peer=plan["tasks"][peer]["name"],chains=plan["tasks"][peer]["x"])
         if len(raw)==plan["trials"]:
             for key in raw[0]:
                 s=[v[key] for v in raw]
@@ -194,6 +202,8 @@ def main():
     plan=dict(topology=topo,peer=args.peer,node=args.node,control=args.control,trials=args.trials,attempts=args.attempts,
               tasks=tasks,jobs=jobs,seed=9731,panels=selected,sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest()
               for p in (worker,Path(__file__),exe,out/"review.S",out/"review_cases.h")})
+    if set(selected) & {"ports","gradient"}:
+        plan["sha256"]["issue_mix.py"]=hashlib.sha256((HERE/"issue_mix.py").read_bytes()).hexdigest()
     dump(out/"plan.json",plan)
     def quiet():
         for _ in range(120):
