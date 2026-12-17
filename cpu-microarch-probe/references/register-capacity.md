@@ -3,7 +3,7 @@
 在原生 Linux 的空闲物理核上执行，保留 SMT 兄弟和 NUMA 放置。工具需要 Python 3.8+、GNU 风格 C++17 编译器和汇编器，SVE 路径还需要汇编器支持 SVE。输出目录应为新目录。
 
 ```sh
-python3 -B scripts/prf.py --cpu 32 --out prf-run
+python3 -B scripts/prf.py --cpu "$CPU" --out prf-run
 python3 -B scripts/prf_score.py prf-run > rescored.json
 ```
 

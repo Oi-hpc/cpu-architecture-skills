@@ -70,7 +70,7 @@ class NativeSweep:
         self.manifest = dict(
             cpu=cpu,
             isa=platform.machine(),
-            host=platform.node(),
+            host=None,
             addresses=self.addresses,
             compiler=subprocess.check_output([cc, "--version"], text=True).splitlines()[0],
             command=cmd,

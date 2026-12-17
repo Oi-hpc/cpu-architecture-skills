@@ -10,11 +10,11 @@
 
 ## 在新项目中使用
 
-仓库根目录直接包含三个 Skill。下列命令适用于尚未使用 `.agents/skills` 的 Git 项目。使用者需要有这个私有仓库的读取权限。
+仓库根目录直接包含三个 Skill。下列命令适用于尚未使用 `.agents/skills` 的 Git 项目。将 `SKILLS_URL` 设为本仓库的 Git 克隆地址。
 
 ```bash
-git submodule add https://github.com/Oi-hpc/cpu-architecture-skills.git .agents/skills
-git -C .agents/skills switch --detach v1.0.0
+git submodule add "$SKILLS_URL" .agents/skills
+git -C .agents/skills switch --detach v1.1.0
 git add .gitmodules .agents/skills
 python -B .agents/skills/check.py
 ```
@@ -45,3 +45,11 @@ python -B cpu-microarch-probe/scripts/uarch_report.py --profile /path/to/profile
 ## 维护与升级
 
 从这个仓库的开发分支修改 Skill，在独立克隆中通过 `python -B check.py` 后发布版本。使用方切换到新标签，复算已有数据并核对结果，再单独提交子模块指针。回退时恢复使用方原来的指针并执行 `git submodule update --init --recursive`。
+
+## 分发与数据隔离
+
+实验目录放在仓库外。三个 Skill 共用的发行包只包含源码、说明、图标、模板与合成样本。图表测试使用虚构数值。采样目录的 `example.measurements.csv` 和 `results.synthetic.csv` 可用于手算核对。
+
+在独立 Git 克隆中执行 `python -B package.py dist/skills.zip`，从当前提交生成不含提交历史的压缩包。脚本检查文件类型和样本摘要。如果需要更换样本，先核对生成过程、字段和来源，再更新摘要。发布前还要人工检查说明、注释和示例代码是否包含环境标识、输入内容或真实测量结果。
+
+运行时生成的日志和报告可能包含模型名、文件路径、命令行与实测值。将它们留在各自的实验目录中。对外讲解实验方法时，优先使用可重建的合成数据，并明确标出示意用途。

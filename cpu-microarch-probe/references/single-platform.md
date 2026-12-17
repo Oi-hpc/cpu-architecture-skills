@@ -23,15 +23,15 @@ python3 -B scripts/review_result.py paired-run --out panel-report
 - 第一个命令读取 profile 和同目录探针文件。保留完整实验目录，尤其是 prf、strategy、queues 和 review 子目录。没有平台专用解释的探针保留在 data.json 的 probes 中。未观测项留空。不要把已有报告的硬件数值作为下一台机器的默认值。
 - 第二个命令只重绘图，不重新判定原始样本。更改报告文字时先复核相应点、分母和单位。第三个命令对 review_probe 的目录或只含单批计划、原始记录、得分的 tgz 重判并校验结果。工作站上可用绝对路径指向脚本。
 - 可选 `--pdf`、`--png` 使用 Node.js 的 playwright 和 Chromium 打印本地 HTML，不联网加载资源。已安装浏览器可通过环境变量 `CHROMIUM_PATH` 指定可执行文件。中文排版需微软雅黑或 Noto Sans CJK SC。打印检查标签边缘和页面溢出；另需看 PDF 实际渲染，特别检查图例、图注、中文以及颜色相同的曲线。
-- 图上估算整数用 `~`，如 `~384 项`。同时报告原始区间和换算方法。物理寄存器总数要说明假定的常驻映射、每条写消耗和回收条件。容量公式和 OS 报告冲突时两者并列，禁止把图框个数解释成物理端口数。
+- 图上估算整数用 `~`，写作 `~N 项`。同时报告原始区间和换算方法。物理寄存器总数要说明假定的常驻映射、每条写消耗和回收条件。容量公式和 OS 报告冲突时两者并列，禁止把图框个数解释成物理端口数。
 
 ## 新机器采集
 
-先用 `scripts/probe.py inventory` 和 Linux 拓扑核实 CPU、同胞、L3 掩码、页大小、允许 CPU 与 NUMA。用空闲核替换示例编号，控制核放在目标 L3 外且与目标同 NUMA 节点。内存同节点绑定。Windows 可做离线重绘，以下采集使用原生 Linux。
+先用 `scripts/probe.py inventory` 和 Linux 拓扑核实 CPU、同胞、L3 掩码、页大小、允许 CPU 与 NUMA。按实际拓扑设置 `CPU`（测试核）、`PEER`（同物理核的另一个线程）、`CONTROL`（控制核）和 `NODE`（内存节点），控制核放在目标 L3 外且与目标同 NUMA 节点。内存同节点绑定。Windows 可做离线重绘，以下采集使用原生 Linux。
 
 ```sh
-python3 -B scripts/profile.py --cpu 32 --out baseline --report
-nice -n 18 numactl -C 52,53,4 -m 0 python3 -B scripts/profile.py --cpu 52 --strategies --queue-control 4 --queue-node 0 --review-peer 53 --review-control 4 --review-node 0 --report --out deep
+python3 -B scripts/profile.py --cpu "$CPU" --out baseline --report
+nice -n 18 numactl -C "$CPU,$PEER,$CONTROL" -m "$NODE" python3 -B scripts/profile.py --cpu "$CPU" --strategies --queue-control "$CONTROL" --queue-node "$NODE" --review-peer "$PEER" --review-control "$CONTROL" --review-node "$NODE" --report --out deep
 ```
 
 第二条是完整示例，要求带 SMT 的 AArch64、4 KiB 页、64 B 数据行、PMU 和可用的编译器。按需删除不适用的分组。没有大页条件给策略组加 `--base-only`。x86-64 可使用基础画像和 `--strategies`，AArch64 专用部分不替换为其他 ISA 的数据。要做完整偏移扫描再加 `--dense-forward`。指定的同胞用于并行测量，原有 `--peer` 针对核间交接，含义不同。
@@ -41,8 +41,8 @@ nice -n 18 numactl -C 52,53,4 -m 0 python3 -B scripts/profile.py --cpu 52 --stra
 ## 只补 Olympus 对照
 
 ```sh
-nice -n 18 numactl -C 52,53,4 -m 0 python3 -B scripts/review_probe.py --cpu 52 --peer 53 --control 4 --node 0 --trials 5 --attempts 30 --panels rename,frontend,memory --out paired-run
-nice -n 18 numactl -C 68,69,84 -m 0 python3 -B scripts/review_probe.py --cpu 68 --peer 69 --control 84 --node 0 --trials 3 --attempts 30 --panels forward --dense --out forwarding
+nice -n 18 numactl -C "$CPU,$PEER,$CONTROL" -m "$NODE" python3 -B scripts/review_probe.py --cpu "$CPU" --peer "$PEER" --control "$CONTROL" --node "$NODE" --trials 5 --attempts 30 --panels rename,frontend,memory --out paired-run
+nice -n 18 numactl -C "$CPU,$PEER,$CONTROL" -m "$NODE" python3 -B scripts/review_probe.py --cpu "$CPU" --peer "$PEER" --control "$CONTROL" --node "$NODE" --trials 3 --attempts 30 --panels forward --dense --out forwarding
 ```
 
 | 组 | 实验定义与判读 |

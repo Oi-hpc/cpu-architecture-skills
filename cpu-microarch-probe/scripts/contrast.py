@@ -102,7 +102,7 @@ def more(typ, seed, spec):
     raise ValueError(typ)
 
 
-def build(path, late, fs=False, extra=False):
+def build(path, late, fs=False, extra=False, *, m5ops=None):
     if path.exists():
         raise FileExistsError(path)
     cmd = [
@@ -120,7 +120,13 @@ def build(path, late, fs=False, extra=False):
     if extra:
         cmd.append("-DEXTRA")
     if fs:
-        cmd += ["-static", "-DKP_FS", "-I.", str(Path.home() / "gem5-kp950/bin/m5ops.o")]
+        obj = m5ops or os.environ.get("M5OPS")
+        if not obj:
+            raise ValueError("A full-system build requires m5ops= or M5OPS pointing to the guest object")
+        obj = Path(obj).resolve(strict=True)
+        if not obj.is_file():
+            raise ValueError("Expected an m5ops object file")
+        cmd += ["-static", "-DGEM5_FS", "-I.", str(obj)]
     subprocess.run(cmd + [str(D / "contrast.c"), "-o", str(path)], check=True)
     with path.with_suffix(".asm").open("x") as f:
         subprocess.run(["objdump", "-d", "--no-show-raw-insn", str(path)], stdout=f, check=True)
@@ -257,7 +263,8 @@ def main():
     p.add_argument("--seed", type=int, default=8186)
     p.add_argument("--trials", type=int, default=7)
     p.add_argument("--timeout", type=float, default=150)
-    p.add_argument("--ddr", help="optional isolated HiSilicon DDRC domain (e.g. hisi_sccl0)")
+    p.add_argument("--ddr", help="comma-separated memory controller PMU names or one DDRC domain prefix")
+    p.add_argument("--ddr-events", metavar="READ,WRITE", help="two simple sysfs event aliases for --ddr")
     args = p.parse_args()
     if platform.system() != "Linux" or platform.machine() not in ("aarch64", "x86_64"):
         p.error("requires native AArch64 or x86-64 Linux")
@@ -266,6 +273,8 @@ def main():
         not name.replace("-", "").isalnum() for name in panels
     ):
         p.error("use distinct panel names")
+    if args.ddr_events is not None and not args.ddr:
+        p.error("--ddr-events requires --ddr")
     if args.ddr and any(
         name.partition("-")[0] not in ("write", "copy", "split") for name in panels
     ):
@@ -300,7 +309,7 @@ def main():
     out.mkdir()
     todo = []
     plan = dict(
-        host=platform.uname()._asdict(),
+        host=dict(system=platform.system(), release=platform.release(), machine=platform.machine()),
         cpu=args.cpu,
         smt=sorted(sibling),
         llc=sorted(group),
@@ -327,9 +336,11 @@ def main():
     (out / "plan.json").write_text(json.dumps(plan, indent=2))
     flux = None
     if args.ddr:
+        import atexit
         from contrast_flux import Flux
 
-        flux = Flux(args.ddr)
+        flux = Flux(args.ddr, args.ddr_events)
+        atexit.register(flux.close)
     rng = random.Random(args.seed)
     with (out / "samples.jsonl").open("x", buffering=1) as log:
         for t in range(args.trials):

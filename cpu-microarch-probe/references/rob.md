@@ -3,7 +3,7 @@
 在 AArch64 或 x86-64 原生 Linux 上，沿用两条独立慢加载链、热集对照、退休计数、目标核绑定和链终点校验。在技能目录运行以下命令。节点上下文和两次加载均在原始 PRF 驱动中核对。[双链和输出文件说明](register-capacity.md)
 
 ```sh
-python3 -B scripts/rob.py --cpu 32 --trials 5 --out rob-run
+python3 -B scripts/rob.py --cpu "$CPU" --trials 5 --out rob-run
 python3 -B scripts/rob_score.py rob-run
 python3 -B scripts/rob_reference.py
 ```
@@ -16,8 +16,10 @@ python3 -B scripts/rob_reference.py
 
 已有项目的 AArch64 gem5、SE 配置和 m5ops 时，以下对照保留相同填充生成器、热数据和 ELF，在独立目录逐一改变已知的 ROB 大小（64、192）。把 L1D 命中延迟固定为 128 个周期，使两次加载有足够的重叠机会。两种机器设置各跑两种排列、两个间隔，每窗 514 次加载。程序核对实际 `config.ini`、workend 的统计块和两条链的终点，将模型周期与队列事件写入 `comparison.json`。两间隔只用来检验窗口响应；精确定深需加密取点。
 
+配置脚本需要支持 `--profile` 和客体 ELF 参数，读取 JSON 的 `cpu.numROBEntries` 与 `l1d_cycles`。用目标 ISA 的 m5ops 目标文件链接客体。
+
 ```sh
-python3 -B scripts/rob_gem5.py --gem5 /path/to/gem5.opt \
-  --config /path/to/kunpeng.py --profile /path/to/hip12-single-core-v2.json \
-  --m5ops /path/to/aarch64/m5ops.o --out rob-model
+python3 -B scripts/rob_gem5.py --gem5 "$GEM5" \
+  --config "$MODEL_CONFIG" --profile "$MODEL_PROFILE" \
+  --m5ops "$M5OPS" --out rob-model
 ```

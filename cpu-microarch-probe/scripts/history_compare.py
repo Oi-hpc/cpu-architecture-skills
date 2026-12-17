@@ -58,7 +58,7 @@ def main():
     p.add_argument("--gap", type=int, default=32)
     p.add_argument("--steps", type=positive, default=4096)
     p.add_argument("--trials", type=positive, default=5)
-    p.add_argument("--seed", type=positive, default=3950)
+    p.add_argument("--seed", type=positive, default=43)
     a = p.parse_args()
     sweep = json.loads((a.native / "plan.json").read_text())
     if (

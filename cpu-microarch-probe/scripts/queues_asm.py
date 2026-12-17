@@ -2,7 +2,7 @@
 import hashlib
 import re
 
-# Only the full, LF-normalized, pinned AsmGen exports from validation/cnc-168/export.ps1.
+# Only the full, LF-normalized, pinned AsmGen exports from the two supported upstream revisions.
 EXPORTS = {
     "author/FaddNsq": "1c06a26e715f61ad87c0ed92e538c3ec0c4b12ddda707f6483d68e832566ccae",
     "author/LoadNsq": "b8ae5dad0567301b91fb801bed151c56a337d5b2dd398852da59bd4c9bdffecb",

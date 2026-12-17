@@ -142,7 +142,7 @@ def main():
     p.add_argument("--trials", type=positive, default=5)
     p.add_argument("--target-sites", type=positive, default=262144, help="minimum timed site visits per sample")
     p.add_argument("--warm-laps", type=positive, default=16)
-    p.add_argument("--seed", type=int, default=950)
+    p.add_argument("--seed", type=int, default=42)
     p.add_argument("--cc", default=os.environ.get("CC", "cc"))
     p.add_argument("--m5ops", type=Path, help="link a static dual-mode ELF with the AArch64 gem5 ROI marker object")
     p.add_argument("--l1i-event", type=lambda s: int(s, 0), help="optional documented Linux raw event selector")
@@ -179,14 +179,14 @@ def main():
     cmd = [compiler, "-O2", "-std=c11", "-fno-pie", "-no-pie", str(driver), str(asm), "-o", str(exe)]
     if a.m5ops:
         if isa != "aarch64":
-            p.error("the supported Kunpeng gem5 configuration needs an AArch64 ELF")
+            p.error("the optional gem5 SE adapter requires an AArch64 ELF")
         marker = a.m5ops.resolve(strict=True)
         cmd[1:1] = ["-DBTB_M5", "-static"]
         cmd += [str(marker)]
     subprocess.run(cmd, check=True)
     raw_events = ["generic" if e is None else hex(e) for e in (a.l1i_event, a.itlb_event)]
     files = [Path(__file__), driver, asm, header, exe]
-    meta = dict(host=platform.node(), isa=isa, cpu=cpu, inventory=facts, cases=cases, trials=a.trials, seed=a.seed,
+    meta = dict(host=None, isa=isa, cpu=cpu, inventory=facts, cases=cases, trials=a.trials, seed=a.seed,
                 warm_laps=a.warm_laps, target_sites=a.target_sites, event_selectors=raw_events,
                 build_command=cmd, sha256={f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in files},
                 compiler=subprocess.check_output([compiler, "--version"], text=True).splitlines()[0])

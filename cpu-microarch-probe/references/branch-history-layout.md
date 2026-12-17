@@ -3,7 +3,7 @@
 在原生 AArch64 或 x86-64 Linux 上运行：
 
 ```sh
-python3 -B scripts/history.py --cpu 32 --out history
+python3 -B scripts/history.py --cpu "$CPU" --out history
 ```
 
 同一循环中有两个数据相关的条件分支。相关输入让第二个方向复制第一个方向；独立输入保留相同的首位流，使用另一份洗牌产生次位流。两类输入的每一位都恰好一半为一。两分支间分别放置 NOP、直接跳到下一条指令、恒跳的条件分支、恒不跳的条件分支，默认间距 0–256 条。这里的“跳转”描述架构语义；芯片可特殊处理以顺序地址为目标的分支。每个窗口用相同输入热身一轮，随后计量一轮。通用 branches 的实际事件语义需按型号核实。
@@ -12,12 +12,12 @@ python3 -B scripts/history.py --cpu 32 --out history
 
 **布局效应。** 默认将热函数整体移动 0、16、48 字节，核对已链接符号的实际移动量。`layout_effects` 在相同填充、间距和输入上按种子成对相减，列出周期和误预测变化的中位数、全幅及符号计数。两种输入随布局同向变化时，这个对照仍可观测。用 `--gaps`、`--offsets`、`--trials` 调整采样。布局差异涉及方向预测、取指和指令缓存；单独归因还需要额外对照。
 
-**相同 ELF 验收 gem5。** 以支持 switchcpu/workbegin/workend 的鲲鹏 AArch64 SE 配置为例。以下变量分别指向已有的 AArch64 m5ops 对象、gem5 二进制、配置脚本和模型 profile。构建需要静态 C 库。
+**相同 ELF 验收 gem5。** 以支持 switchcpu/workbegin/workend 且接受 `--profile` 的 AArch64 SE 配置为例。以下变量分别指向已有的 AArch64 m5ops 对象、gem5 二进制、配置脚本和模型 profile。构建需要静态 C 库。
 
 ```sh
-python3 -B scripts/history.py --cpu 32 --out marked --m5ops "$M5OPS"
-python3 -B scripts/history_compare.py --cpu 32 --native marked --out comparison \
-  --gem5 "$GEM5" --config "$MODEL_CONFIG" --profile "$MODEL_PROFILE" --gap 32 --seed 3950
+python3 -B scripts/history.py --cpu "$CPU" --out marked --m5ops "$M5OPS"
+python3 -B scripts/history_compare.py --cpu "$CPU" --native marked --out comparison \
+  --gem5 "$GEM5" --config "$MODEL_CONFIG" --profile "$MODEL_PROFILE" --gap 32 --seed 43
 ```
 
 比较工具先登记一个未用于扫描的输入种子和参数哈希，保存两个布局下的全部预测，再采对应的实机标签。核对 ELF、热段退出事件和输出摘要。实机重复相同输入，用配对差值的全幅判断周期和误预测的变化方向。结果落在波动内时报告 `hardware_unresolved`。后续若用本次标签调参，应另选新输入验收。

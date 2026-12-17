@@ -1,14 +1,14 @@
 # 用双指针链区分调度、读写队列和寄存器压力
 
-适用范围为原生 Linux AArch64、64 B 缓存行、可访问用户态硬件周期与指令计数器的机器。需要 Python 3.10 以上、GNU GCC、objdump、taskset 和 numactl。先用拓扑信息选空闲物理核及一个不同末级缓存域的控制核。以下用同一 NUMA 节点的 CPU 36 和 94 举例。节点只有一个末级缓存域时可在另一节点找控制核，内存仍绑定测试核所在节点。不要为了采数替其他用户更改系统配置。
+适用范围为原生 Linux AArch64、64 B 缓存行、可访问用户态硬件周期与指令计数器的机器。需要 Python 3.10 以上、GNU GCC、objdump、taskset 和 numactl。先用拓扑信息选空闲物理核及一个不同末级缓存域的控制核。用 `CPU`、`CONTROL` 和 `NODE` 分别指定测试核、控制核和内存节点。节点只有一个末级缓存域时可在另一节点找控制核，内存仍绑定测试核所在节点。不要为了采数替其他用户更改系统配置。
 
 ```bash
-numactl -C 36,94 -m 0 python3 -B scripts/queues.py \
-  --cpu 36 --control 94 --node 0 --trials 7 --out pressure
+numactl -C "$CPU,$CONTROL" -m "$NODE" python3 -B scripts/queues.py \
+  --cpu "$CPU" --control "$CONTROL" --node "$NODE" --trials 7 --out pressure
 python3 -B scripts/queues_score.py pressure
 ```
 
-完整画像可给 `profile.py` 增加 `--queue-control 94 --queue-node 0`。默认用自带的汇编发生器，不需要下载第三方代码。复核上游时，`--asmgen DIR` 可额外装入 AsmGen 固定版本的 12 个导出文件，校验整个文件的 SHA-256。导出工具位于仿真仓库的 `validation/cnc-168/export.ps1`。x86-64 的窗口与重命名实验仍用 `rob.py` 和 `prf.py`。
+完整画像可给 `profile.py` 增加 `--queue-control "$CONTROL" --queue-node "$NODE"`。默认用自带的汇编发生器，不需要下载第三方代码。复核上游时，`--asmgen DIR` 可额外装入 AsmGen 固定版本的 12 个导出文件，校验整个文件的 SHA-256。导出目录按 `scripts/queues_asm.py` 的 `EXPORTS` 表组织，每个文件使用 `<来源>/full-<测试名>.s` 的相对路径。x86-64 的窗口与重命名实验仍用 `rob.py` 和 `prf.py`。
 
 ## 先区分改变了什么
 
@@ -23,13 +23,13 @@ python3 -B scripts/queues_score.py pressure
 | `add`、`fadd`、`vecmul`、`load`、`store`、`mix` 加后缀 `_fixed` 或 `_late` | 依次固定 104、104、104、64、40、64 条操作，只改变等待 A 的条数。前者先放等待组，后者把等待组整体移到末尾 | 同一横坐标两边指令多重集相同，比较重排前后拐点。混合读写用偶数间隔。先确保总数低于本机已就绪操作的上限，否则减小 `FIXED` 再测 |
 | `mlp` | 1、2、4、8、12、16、20、24 条独立随机链，均为 192000 次计时加载 | 除以加载总数。观察吞吐收益何时减小，同时记录补填和页表遍历。不能直接换算成 MSHR 数 |
 
-针对可能在 40 条附近的加载瓶颈，可换种子和物理核加密。不要只保留原本最接近假设的一次。
+先粗扫，再在候选拐点两侧加密。以下间隔仅用于演示，复测时换种子和物理核。不要只保留原本最接近假设的一次。
 
 ```bash
-numactl -C 20,94 -m 0 python3 -B scripts/queues.py \
-  --cpu 20 --control 94 --trials 7 --seed 33493 --out load-detail \
+numactl -C "$CPU,$CONTROL" -m "$NODE" python3 -B scripts/queues.py \
+  --cpu "$CPU" --control "$CONTROL" --trials 7 --seed 101 --out load-detail \
   --variants ldq,load_wait,load_fixed,load_late --no-mlp \
-  --gaps 0,8,24,32,34,36,38,40,42,44,46,48,56,64,80,88,92,94,96,98,100,104
+  --gaps 0,8,16,24,28,30,32,34,36,40,48,56,64
 ```
 
 ## 如何检查报告

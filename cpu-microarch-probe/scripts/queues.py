@@ -189,7 +189,7 @@ def main():
         cases=cases,
         pmu=pmu,
         options=vars(args),
-        system=list(os.uname()),
+        system=[platform.system(), None, platform.release(), None, platform.machine()],
         page_size=os.sysconf("SC_PAGE_SIZE"),
         cc=cc,
         compiler=subprocess.check_output(["gcc", "-dumpfullversion"], text=True).strip(),

@@ -20,13 +20,13 @@ python3 -B scripts/probe.py inventory --out host.json
 python3 -B scripts/probe.py cache --sizes-kib 32,512,8192 --out cache.json
 ```
 
-先读 `host.json` 中的 ISA、允许的 CPU、核型、SMT 兄弟、缓存共享掩码和 NUMA。选择一个空闲物理核并记录内存放置，在后续命令加 `--cpu N`。异构平台按核型单独测。绑定、PMU、页大小、虚拟化或翻译执行的判别方法见[平台说明](references/platforms.md)。没有编译器时仍可交付发现的拓扑和待测项。
+先读 `host.json` 中的 ISA、允许的 CPU、核型、SMT 兄弟、缓存共享掩码和 NUMA。选择一个空闲物理核并记录内存放置，设定下文示例中的环境变量。用 `CPU` 指定测试核，`NODE` 指定它所属的内存节点。按实验需要选用 `CONTROL`（另一末级缓存域的控制核）、`PEER`（同一物理核的第二个硬件线程）和 `CPUS`（逗号分隔的核列表）。异构平台按核型单独测。绑定、PMU、页大小、虚拟化或翻译执行的判别方法见[平台说明](references/platforms.md)。没有编译器时仍可交付发现的拓扑和待测项。
 
 ## 按问题选实验
 
-在 AArch64 上估计调度、加载和存储窗口时，先读[队列压力与指令重排对照](references/queue-pressure.md)。在空闲物理核和跨 LLC 控制核上运行 `numactl -C 36,94 -m 0 python3 -B scripts/queues.py --cpu 36 --control 94 --out pressure`，或给完整画像加 `--queue-control 94`。核号和内存节点按拓扑替换。先检查随机链终点、指令数、有效配对和额外补填，再对照等待操作放在前后两种安排，报告可复现的区间。并行随机链只用于估计可利用的并行度。
+在 AArch64 上估计调度、加载和存储窗口时，先读[队列压力与指令重排对照](references/queue-pressure.md)。在空闲物理核和跨 LLC 控制核上运行 `numactl -C "$CPU,$CONTROL" -m "$NODE" python3 -B scripts/queues.py --cpu "$CPU" --control "$CONTROL" --out pressure`，或给完整画像加 `--queue-control "$CONTROL"`。核号和内存节点按拓扑替换。先检查随机链终点、指令数、有效配对和额外补填，再对照等待操作放在前后两种安排，报告可复现的区间。并行随机链只用于估计可利用的并行度。
 
-在原生 AArch64 或 x86-64 Linux 上，`python3 -B scripts/profile.py --cpu 32 --out core-profile` 可以一次采集拓扑、寄存器写入窗口、缓存依赖延迟、分支、嵌套返回、存储转发和标量 FMA。将 32 换成目标核，输出使用新目录。`profile.json` 汇总有单位的实测结果及不可用项。只研究寄存器时运行 `python3 -B scripts/prf.py --cpu 32 --out prf-run`，会自动加入本机支持的指令、半数 NOP 和混合目的类型。输出中各字段和复核方法见[寄存器重命名容量](references/register-capacity.md)。
+在原生 AArch64 或 x86-64 Linux 上，`python3 -B scripts/profile.py --cpu "$CPU" --out core-profile` 可以一次采集拓扑、寄存器写入窗口、缓存依赖延迟、分支、嵌套返回、存储转发和标量 FMA。输出使用新目录。`profile.json` 汇总有单位的实测结果及不可用项。只研究寄存器时运行 `python3 -B scripts/prf.py --cpu "$CPU" --out prf-run`，会自动加入本机支持的指令、半数 NOP 和混合目的类型。输出中各字段和复核方法见[寄存器重命名容量](references/register-capacity.md)。
 
 | 想知道什么 | 随附入口 | 最有辨识度的对照 |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ python3 -B scripts/probe.py cache --sizes-kib 32,512,8192 --out cache.json
 
 ## 扩展微架构探针
 
-在原生 Linux 上执行 `python3 -B scripts/profile.py --extended --cpu 32 --out extended-profile` 可以同时运行下列测量及原有单核画像。将 32 换成目标核，保留作业允许的多个 CPU 供核间矩阵选择。只关心某一项时使用对应脚本，均接受 `--cpu N --out 新目录`。
+在原生 Linux 上执行 `python3 -B scripts/profile.py --extended --cpu "$CPU" --out extended-profile` 可以同时运行下列测量及原有单核画像。保留作业允许的多个 CPU 供核间矩阵选择。只关心某一项时使用对应脚本，均接受 `--cpu N --out 新目录`。
 
 | 要检验的指标 | 入口及判读 |
 |---|---|
@@ -55,13 +55,13 @@ python3 -B scripts/probe.py cache --sizes-kib 32,512,8192 --out cache.json
 
 ## 方向模式、间接目标与地址翻译
 
-在 AArch64 或 x86-64 原生 Linux 上，先选空闲核，执行 `python3 -B scripts/strategy.py --cpu 32 --out strategy-run --trials 7 --require-pmu`。五组实验依次测方向学习、间接跳转、页布局、前端取指和嵌套调用。要纳入单核画像，可给 `profile.py` 加 `--strategies`。未核实 2 MiB THP 可加 `--base-only`。4 KiB 基页或 64 B 行不满足时跳过翻译组，保留失败原因和其他已完成的组。
+在 AArch64 或 x86-64 原生 Linux 上，先选空闲核，执行 `python3 -B scripts/strategy.py --cpu "$CPU" --out strategy-run --trials 7 --require-pmu`。五组实验依次测方向学习、间接跳转、页布局、前端取指和嵌套调用。要纳入单核画像，可给 `profile.py` 加 `--strategies`。未核实 2 MiB THP 可加 `--base-only`。4 KiB 基页或 64 B 行不满足时跳过翻译组，保留失败原因和其他已完成的组。
 
 用 `--tests tlb --pte-groups` 单独比较拆分后的 4 KiB 页在不同权限分组和对齐下的表现。校准前阅读[对照设计、复核命令和判读边界](references/strategies.md)，尤其注意全窗口误预测的分母、THP 核验及同 L3 活动。先查 `summary.json` 的缺测，再看各组 `score.json` 中的配对差和原始计数。
 
 ## 用对照排除错误解释
 
-先看[机制判别实验与适用条件](references/contrasts.md)。Linux 上用 `python3 -B scripts/contrast.py --cpu 36 --control 22 --panels walk,early,late --out compare` 检查并行访问、翻译和分支恢复。核号按实际拓扑替换。按需加 `split`、`write`、`probe`、`distance`、`fixed`、`cache` 或 `mix`。其中 `cache` 的几何和计数器有专门要求，`mix` 限 AArch64。多核用 `contrast_load.py`，只在有空闲物理核时单独运行。
+先看[机制判别实验与适用条件](references/contrasts.md)。Linux 上用 `python3 -B scripts/contrast.py --cpu "$CPU" --control "$CONTROL" --panels walk,early,late --out compare` 检查并行访问、翻译和分支恢复。核号按实际拓扑替换。按需加 `split`、`write`、`probe`、`distance`、`fixed`、`cache` 或 `mix`。其中 `cache` 的几何和计数器有专门要求，`mix` 限 AArch64。多核用 `contrast_load.py`，只在有空闲物理核时单独运行。
 
 先验收工作量、输出、干扰和正负对照，再读 `contrasts.json`。分开记录“某种机制解释了事件变化”和“改动改善了其他负载的周期”。若两者相反，保留实验，继续查上下游时序。
 
@@ -73,7 +73,7 @@ python3 -B scripts/probe.py cache --sizes-kib 32,512,8192 --out cache.json
 
 ## 读数与交付
 
-如果多个机制都能解释一个误差，先找出能让它们给出不同预测的输入。修改模型时，用同一热段的计数核对规则在哪里生效，再用冻结配置检验新输入。具体做法和鲲鹏 950 的反例见[用对照实验检验候选机制](references/model-calibration.md#用对照实验检验候选机制)。
+如果多个机制都能解释一个误差，先找出能让它们给出不同预测的输入。修改模型时，用同一热段的计数核对规则在哪里生效，再用冻结配置检验新输入。预取、执行端口和访存的对照方法见[用对照实验检验候选机制](references/model-calibration.md#用对照实验检验候选机制)。
 
 遇到执行单元数、发射宽度、SIMD 或访存建模任务，先查该核的厂商资料与编译器调度定义。再用按操作数区分的依赖链、不同指令比例的资源竞争、存储转发矩阵和带负载延迟做交叉验证。数据预取可用逐圈预热、访问模式与消费速度对照检验，见[预取的性能表征](references/model-calibration.md#识别数据预取对性能的影响)。参数的出处、具体实验与统计口径见[面向性能模型的校准方法](references/model-calibration.md)。
 

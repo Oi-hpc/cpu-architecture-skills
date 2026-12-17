@@ -98,7 +98,7 @@ def topology(cpu):
         nodes=[i.name for i in p.glob("node*")],
         page_size=os.sysconf("SC_PAGE_SIZE"),
         kernel=platform.release(),
-        host=platform.node(),
+        host=None,
     )
 
 
@@ -304,7 +304,7 @@ def main():
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--tests", default=",".join(KINDS))
     ap.add_argument("--trials", type=int, default=5)
-    ap.add_argument("--seed", type=int, default=951216)
+    ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--warm", type=int, default=2)
     ap.add_argument("--work", type=int, default=262144)
     ap.add_argument("--max-pattern", type=int, default=65536)

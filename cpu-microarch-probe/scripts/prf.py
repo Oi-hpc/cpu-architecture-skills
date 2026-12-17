@@ -177,7 +177,7 @@ def collect(a, pattern_factory=None, extra_sources=()):
                  HERE / "kernels.cpp", HERE / "isa_kernels.hpp", HERE / "prf_driver.hpp", Path(__file__),
                  HERE / "prf_score.py", HERE / "probe.py", HERE / "platform_info.py",
                  HERE / "forward_kernels.hpp", HERE / "fma_kernels.hpp", *extra_sources]
-    meta = dict(start_utc=datetime.now(timezone.utc).isoformat(), inventory=facts, host=platform.node(),
+    meta = dict(start_utc=datetime.now(timezone.utc).isoformat(), inventory=facts, host=None,
                 cpu=cpu, sve_vl_bytes=vl, sizes_kib=sizes, steps=a.steps, trials=a.trials, seed=a.seed,
                 line=line, line_source=source, cases=cases, patterns=names, opcodes=ops, build_command=build_cmd,
                 compiler=subprocess.check_output([a.cxx, "--version"], text=True).splitlines()[0],

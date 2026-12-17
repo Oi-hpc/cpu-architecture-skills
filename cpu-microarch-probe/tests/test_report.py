@@ -1,4 +1,4 @@
-"""Offline checks for the report inputs, counters and evidence boundaries."""
+"""Offline report checks. All numeric examples are synthetic."""
 import csv
 from importlib.util import module_from_spec, spec_from_file_location
 import json
@@ -26,11 +26,11 @@ from uarch_report import page, matrix, curve, series, render
 class ReportTests(unittest.TestCase):
     def test_estimate_marker(self):
         svg = diagram(
-            dict(title="test", labels={"rob": ["384", "estimate"], "add": ["5.82", "measure"]})
+            dict(title="test", labels={"rob": ["64", "estimate"], "add": ["1.25", "measure"]})
         )
-        self.assertIn(">~384<", svg)
-        self.assertIn(">5.82<", svg)
-        self.assertNotIn("~5.82", svg)
+        self.assertIn(">~64<", svg)
+        self.assertIn(">1.25<", svg)
+        self.assertNotIn("~1.25", svg)
 
     def test_smt_denominators(self):
         names = ["frontend", "memory", "rename"]
@@ -102,7 +102,7 @@ class ReportTests(unittest.TestCase):
                 json.dumps(
                     dict(
                         cpu=1,
-                        peer=19,
+                        peer=7,
                         probes=dict(prf=dict(status="unavailable")),
                         pending=["fetch"],
                     )
@@ -110,24 +110,24 @@ class ReportTests(unittest.TestCase):
             )
             (root / "inventory.json").write_text('{"machine":"x86_64"}')
             data = adapt(root)
-            self.assertIn("19", data["context"])
+            self.assertIn("7", data["context"])
             self.assertIn("fetch", data["pages"][0]["intro"])
-            self.assertNotIn("384", str(data["pages"]))
+            self.assertNotIn("~64", str(data["pages"]))
         h = {
             "caches": [
                 dict(
                     level=3,
                     kind="Unified",
                     shared="2-3,5",
-                    size="23296K",
-                    ways=19,
-                    sets=16384,
+                    size="4096K",
+                    ways=8,
+                    sets=4096,
                     line_bytes=64,
                 )
             ]
         }
         self.assertFalse(inventory_labels(h, 4))
-        self.assertIn("19 MiB", inventory_labels(h, 3)["l3"][0])
+        self.assertIn("2 MiB", inventory_labels(h, 3)["l3"][0])
 
     def test_twin_time_and_work(self):
         def thread(cpu, start):
@@ -135,8 +135,8 @@ class ReportTests(unittest.TestCase):
                 begin=start,
                 end=start + 1000,
                 cpu=cpu,
-                enabled=950,
-                running=950,
+                enabled=1000,
+                running=1000,
                 inst=101,
                 cycles=200,
                 blocks=1,

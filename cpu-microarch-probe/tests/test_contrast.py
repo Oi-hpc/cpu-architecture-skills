@@ -1,17 +1,57 @@
 """Pure tests for case construction, rejection and competing predictions."""
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from contrast_cache import predictions, cache_cases, classify, design
-from contrast import cases, expand
+from contrast import build, cases, expand
+from contrast_flux import counters
 from contrast_score import contrasts, rows
 
 
 class Tests(unittest.TestCase):
+    def test_guest_build_requires_explicit_object(self):
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {}, clear=True):
+            root = Path(d)
+            with self.assertRaisesRegex(ValueError, "M5OPS"):
+                build(root / "guest", False, fs=True)
+            obj = root / "m5ops.o"
+            obj.touch()
+            with patch("contrast.subprocess.run") as run:
+                build(root / "guest", False, fs=True, m5ops=obj)
+            args = run.call_args_list[0].args[0]
+            self.assertIn(str(obj.resolve()), args)
+            self.assertIn("-DGEM5_FS", args)
+
+    def test_controller_event_selection(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            pmu = root / "domain_ddrc0"
+            (pmu / "events").mkdir(parents=True)
+            (pmu / "format").mkdir()
+            (pmu / "format/event").write_text("config:0-7")
+            (pmu / "cpumask").write_text("2-3,6")
+            (pmu / "type").write_text("7")
+            (pmu / "events/reads").write_text("event=0x10")
+            (pmu / "events/writes").write_text("config=9")
+            for name in ("domain", pmu.name):
+                self.assertEqual(list(counters(name, "reads,writes", root)), [
+                    ("domain_ddrc0.reads", 2, 7, 16), ("domain_ddrc0.writes", 2, 7, 9)
+                ])
+            for name, events in (("../", "a,b"), ("domain", "reads,reads"),
+                                 ("domain", "reads"), ("domain", "reads,../b")):
+                with self.assertRaises(ValueError):
+                    list(counters(name, events, root))
+            for encoding in ("config:1-7", "config:0-2"):
+                (pmu / "format/event").write_text(encoding)
+                with self.assertRaises(ValueError):
+                    list(counters("domain", "reads,writes", root))
+
     def test_prediction(self):
         self.assertEqual(predictions("ABCDAD"), {"tree": "C", "lru": "B", "fifo": "A"})
         for p in design():

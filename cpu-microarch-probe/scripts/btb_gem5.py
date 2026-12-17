@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the same marked BTB ELF on known SimpleBTB configurations of the Kunpeng gem5 SE model."""
+"""Run the same marked BTB ELF on known SimpleBTB configurations of a compatible gem5 SE model."""
 import argparse
 import configparser
 import hashlib
@@ -68,7 +68,7 @@ def main():
     elf=paths["native"]/"native"
     original=paths["config"].read_text()
     anchor="root = Root(full_system=fs, system=system)"
-    require(original.count(anchor)==1,"unrecognized Kunpeng SE configuration")
+    require(original.count(anchor)==1,"expected one Root initialization point in the SE script")
     out=a.out.resolve()
     out.mkdir(parents=True,exist_ok=False)
     inputs={k:file_hash(paths[k]) for k in ("gem5","config","profile")}

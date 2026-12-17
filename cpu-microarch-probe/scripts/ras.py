@@ -212,7 +212,7 @@ def main():
     p.add_argument("--trials", type=positive, default=5)
     p.add_argument("--depths", type=parse_depths, default=parse_depths("1,4,8,12,16,24,32,40,48,64,96"))
     p.add_argument("--calls", type=positive, default=262144, help="target inner calls per measurement")
-    p.add_argument("--seed", type=int, default=950)
+    p.add_argument("--seed", type=int, default=42)
     p.add_argument("--return-event", type=lambda s: int(s, 0),
                    help="target-verified PERF_TYPE_RAW config for retired mispredicted returns")
     p.add_argument("--event-source", help="model/event definition used to verify --return-event")

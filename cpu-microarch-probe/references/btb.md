@@ -3,7 +3,7 @@
 在原生 AArch64 或 x86-64 Linux 上运行。扫描暖态下的一串无条件直接跳转，将 `--cpu` 换成目标物理核允许的逻辑 CPU，输出指定新目录。
 
 ```sh
-python3 -B scripts/btb.py --cpu 32 --out btb-run
+python3 -B scripts/btb.py --cpu "$CPU" --out btb-run
 ```
 
 每轮打乱活跃跳转数、间距、页内起点与顺序对照的执行次序。默认每串有 32～16,384 个站点，间距为 8、16、32 或 64 B，指令区从 4 KiB 对齐锚点后的 0 或 64 B 开始。每窗先热身 16 圈，再执行至少 262,144 次站点访问。相同数量的站点循环访问相同的字节跨度。直接跳转依次到达下一站，顺序对照执行整段 NOP。x86 使用 5 B 直接跳转、8 B NOP；AArch64 的跳转和 NOP 各 4 B。两组的退休指令数分别按各自的动态代码核验。
@@ -17,10 +17,10 @@ python3 -B scripts/btb.py --cpu 32 --out btb-run
 
 ## 用已知 BTB 配置检验实机曲线
 
-在选择候选与判据时冻结输入、布局划分及其他 CPU 参数。对于本项目的 AArch64 SE 模型，下面两步先生成能同时在实机和 gem5 上运行的同一份静态 ELF，再逐个测量已知配置。示例的小矩阵有 16 种布局与对照，每个候选各模拟 16 个 ROI。`M5OPS`、`GEM5`、`CONFIG` 和 `PROFILE` 分别指向 AArch64 m5ops 对象、仿真器、Kunpeng SE 的 kunpeng.py 和冻结的 JSON 配置。
+在选择候选与判据时冻结输入、布局划分及其他 CPU 参数。对于提供所需接口的 AArch64 SE 模型，下面两步先生成能同时在实机和 gem5 上运行的同一份静态 ELF，再逐个测量已知配置。示例的小矩阵有 16 种布局与对照，每个候选各模拟 16 个 ROI。`M5OPS`、`GEM5`、`CONFIG` 和 `PROFILE` 分别指向 AArch64 m5ops 对象、仿真器、SE 配置脚本和冻结的 JSON 参数文件。示例适配器要求脚本接收 `--profile` 和客体命令行，使用 `system.detailed.branchPred.btb`，并包含唯一的 `root = Root(full_system=fs, system=system)` 初始化点。其他配置可以使用下文的曲线导入协议。
 
 ```sh
-python3 -B scripts/btb.py --cpu 32 --out btb-marked --m5ops "$M5OPS" --sites 64,256 --strides 8,32 --offsets 0,64 --trials 5 --target-sites 8192 --warm-laps 8
+python3 -B scripts/btb.py --cpu "$CPU" --out btb-marked --m5ops "$M5OPS" --sites 64,256 --strides 8,32 --offsets 0,64 --trials 5 --target-sites 8192 --warm-laps 8
 python3 -B scripts/btb_gem5.py --native btb-marked --gem5 "$GEM5" --config "$CONFIG" --profile "$PROFILE" --entries 128 --ways 1,4 --jobs 2 --out btb-models
 ```
 

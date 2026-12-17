@@ -206,7 +206,7 @@ def main():
     p.add_argument("--cpu", type=int, required=True)
     p.add_argument("--trials", type=positive, default=5)
     p.add_argument("--steps", type=positive, default=32768)
-    p.add_argument("--seed", type=int, default=950)
+    p.add_argument("--seed", type=int, default=42)
     p.add_argument("--gaps", type=csv_numbers, default=[0, 4, 16, 32, 64, 128, 192, 256])
     p.add_argument("--offsets", type=csv_numbers, default=[0, 16, 48])
     p.add_argument("--m5ops", type=Path, help="link static ELF with AArch64 gem5 ROI marker object")

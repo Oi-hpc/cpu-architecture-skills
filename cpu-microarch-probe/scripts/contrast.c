@@ -1,4 +1,4 @@
-/* Linux AArch64/x86-64. Static binaries built with KP_FS also run as gem5 init.
+/* Linux AArch64/x86-64. Static binaries built with GEM5_FS also run as gem5 init.
  * All tested addresses are private, anonymous mappings of this process. */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -180,7 +180,7 @@ static FN U run(struct job *j) {
     abort();
 #endif
 }
-#ifdef KP_FS
+#ifdef GEM5_FS
 #include "jobs.h"
 extern void m5_switch_cpu(void),m5_work_begin(U,U),m5_work_end(U,U),m5_exit(U),m5_fail(U,U);
 extern U m5_write_file(void *,U,U,const char *);
@@ -252,7 +252,7 @@ static void native(struct job *j) {
 #endif
 }
 int main(int argc,char **argv) {
-#ifdef KP_FS
+#ifdef GEM5_FS
     if(getpid()==1) guest();
 #endif
     if(argc<7 || getpagesize()!=4096) return 1;

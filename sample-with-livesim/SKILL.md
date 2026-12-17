@@ -40,7 +40,7 @@ description: 对 CPU/SoC 负载执行 LiveSim 式 checkpoint 采样，建立候�
 
 ```bash
 python3 scripts/livesim_tools.py plan \
-  --frame frame.json --per-stratum 30 --seed 20261204 \
+  --frame frame.json --per-stratum 30 --seed 42 \
   --config-id '<目标配置摘要>' --bind-results --batch-size 8 --out plan.json
 ```
 

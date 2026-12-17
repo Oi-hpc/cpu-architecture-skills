@@ -1,8 +1,8 @@
 # 按拓扑比较核间交接延迟
 
 ```sh
-python3 -B scripts/handoff_matrix.py --cpu 32 --out handoff-map --trials 5
-python3 -B scripts/handoff_matrix.py --cpus 0-3,8,16 --out explicit-map --trials 5
+python3 -B scripts/handoff_matrix.py --cpu "$CPU" --out handoff-map --trials 5
+python3 -B scripts/handoff_matrix.py --cpus "$CPUS" --out explicit-map --trials 5
 ```
 
 在原生 Linux 上运行。父进程的允许核集合应包含所需的各个共享域，替换命令中的核号。默认优先保留给定锚点所在的一对核，再为每类挑选端点尽量不同的核对。默认每类最多两对，可用 `--pairs-per-class` 调整。根据 Linux 报告的 SMT 兄弟、每个核的最高级数据或统一缓存共享掩码、NUMA 与插槽标识，区分 SMT 兄弟、同 LLC 的不同物理核、同 NUMA 异 LLC、同插槽异 NUMA、异插槽。系统同时具有多个共享关系时，跨 NUMA 或插槽的核对单列。显式 CPU 列表对其中每对核都测两个角色方向，核域信息不全的记录保留为 unknown。完整矩阵的运行量为核数 × (核数 − 1) × 重复次数。

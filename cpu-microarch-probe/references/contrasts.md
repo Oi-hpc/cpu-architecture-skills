@@ -1,22 +1,22 @@
 # 用对照区分微架构机制
 
-这些是短测量，适合排除候选解释。已在鲲鹏 950 的 AArch64 Linux 上用不同核和输入复核。x86-64 分支和访存内核留有实现，尚未在 x86 实机验证。只在自有进程的私有匿名映射上工作。
+这些是短测量，适合排除候选解释。适用于符合以下条件的 AArch64 或 x86-64 Linux，先在目标机器上做正反对照。只在自有进程的私有匿名映射上工作。
 
 ## 开始前
 
-先用 `probe.py inventory` 查 CPU、SMT、共享缓存和 NUMA。需要 4 KiB 基础页、64 B 缓存行、Python 3.10+、GCC、objdump、taskset、Linux perf 用户态计数权限与可读的 procfs。选空闲物理核，控制进程另绑同节点不同 LLC 的核。替换以下示例中的节点和 CPU。按问题选一行，输出目录必须是新目录。每次程序启动都会分配内存，单核探针通常占数十 MiB。不要同时在同一共享域跑其他探针。
+先用 `probe.py inventory` 查 CPU、SMT、共享缓存和 NUMA。需要 4 KiB 基础页、64 B 缓存行、Python 3.10+、GCC、objdump、taskset、Linux perf 用户态计数权限与可读的 procfs。选空闲物理核，控制进程另绑同节点不同 LLC 的核。按实际拓扑设置 `CPU`、`CONTROL` 和 `NODE`。按问题选一行，输出目录必须是新目录。每次程序启动都会分配内存，单核探针通常占数十 MiB。不要同时在同一共享域跑其他探针。
 
 ```sh
-numactl -m 0 python3 -B scripts/contrast.py --cpu 36 --control 22 --panels walk-2048,walk,early,late --out logic
-numactl -m 0 python3 -B scripts/contrast.py --cpu 36 --control 22 --panels split,write --out streams
-numactl -m 0 python3 -B scripts/contrast.py --cpu 36 --control 22 --panels probe-1024,distance,fixed --out locality
-numactl -m 0 python3 -B scripts/contrast.py --cpu 36 --control 22 --panels cache --out replacement
-numactl -m 0 python3 -B scripts/contrast.py --cpu 36 --control 22 --panels mix --out issue
+numactl -m "$NODE" python3 -B scripts/contrast.py --cpu "$CPU" --control "$CONTROL" --panels walk-2048,walk,early,late --out logic
+numactl -m "$NODE" python3 -B scripts/contrast.py --cpu "$CPU" --control "$CONTROL" --panels split,write --out streams
+numactl -m "$NODE" python3 -B scripts/contrast.py --cpu "$CPU" --control "$CONTROL" --panels probe-1024,distance,fixed --out locality
+numactl -m "$NODE" python3 -B scripts/contrast.py --cpu "$CPU" --control "$CONTROL" --panels cache --out replacement
+numactl -m "$NODE" python3 -B scripts/contrast.py --cpu "$CPU" --control "$CONTROL" --panels mix --out issue
 ```
 
-- `plan.json` 保存程序哈希、参数和实际事件。每轮打乱次序，每点先预热相同工作量再测一次。默认 7 轮。用 `--seed 24238` 和另一物理核复测。每次尝试均保留在 `samples.jsonl`。缺页、切换、绑核失效、PMU 未完整运行和可见同核干扰等会使样本无效。读 `invalid`、`sibling_ns`、`other_ns` 和 `mappings`，核对内存节点。调度统计覆盖唤醒到读回，时间边界比核心 PMU 宽，可能保守拒收。分组无法调度时缩小事件组重新采集，缺测保留未知。
+- `plan.json` 保存程序哈希、参数和实际事件。每轮打乱次序，每点先预热相同工作量再测一次。默认 7 轮。用 `--seed 101` 和另一物理核复测。每次尝试均保留在 `samples.jsonl`。缺页、切换、绑核失效、PMU 未完整运行和可见同核干扰等会使样本无效。读 `invalid`、`sibling_ns`、`other_ns` 和 `mappings`，核对内存节点。调度统计覆盖唤醒到读回，时间边界比核心 PMU 宽，可能保守拒收。分组无法调度时缩小事件组重新采集，缺测保留未知。
 - `summary.json` 中的周期、计数和时间是每单位工作的最小值、中位数、最大值。复算用 `python3 -B scripts/contrast_score.py 结果目录`。命令退出非零时先核对有效点数。派生的 `contrasts.json` 只列满足样本要求的可解释比较，采用各条件的中位数。若重复分布重叠，回看相同 trial 的差分。不要把不同试次拼成一对。
-- 检查 `.asm` 的访存指令数、访存宽度、分支位置和展开方式。Arm 事件从 sysfs 读取。x86 缺少同义的通用回填、遍历事件，须另核对本机事件后再解释。对照 gem5 时保留相同 ELF、工作量和校验结果，记录实机与模拟计数是否包含推测访问、预取、内核和窗口外的完成。
+- 检查 `.asm` 的访存指令数、访存宽度、分支位置和展开方式。Arm 事件从 sysfs 读取。x86 缺少同义的通用回填、遍历事件，须另核对本机事件后再解释。构建 gem5 全系统客体时，将 `M5OPS` 设为目标 ISA 对应的 m5ops.o 文件路径，或向 `build()` 传入 `m5ops` 参数。对照 gem5 时保留相同 ELF、工作量和校验结果，记录实机与模拟计数是否包含推测访问、预取、内核和窗口外的完成。
 
 ## 各组怎么判
 
@@ -26,7 +26,7 @@ numactl -m 0 python3 -B scripts/contrast.py --cpu 36 --control 22 --panels mix -
 
 先查纯读每行回填是否稳定，再看纯写和复制是否同时多出约一次回填。用相同 K 的 whole 对照消除循环开销。K 变化时循环和空间局部性也变了。回填差能约束整行处理，拐点不足以换算为物理缓冲区深度。不要把核心回填当成内存控制器读取的字节数。
 
-可选的 `--ddr hisi_sccl0` 仅在授权且隔离的海思共享域测 `write` 等流量探针，须先核实域归属、设备及权限。原始 flux 的单位和来源依平台而定。分别保留窗口前后背景、完整计数时间和所有控制器之和。若扣背景出现负数或两侧差异大，只陈述可复测的核心事件。
+只在授权且隔离的共享域内使用 `--ddr "$PMUS" --ddr-events "$READ_EVENT,$WRITE_EVENT"`。从 Linux sysfs 选择一个或多个以逗号分隔的控制器设备名，指定一对具有简单事件编码的别名。也可给出单个域前缀，匹配其 `_ddrc` 控制器。先确认计数范围和单位，分别保留前后背景、完整计数时间和各控制器的原始读写事件。若背景差异大或扣除后出现负数，只陈述可复测的核心事件。
 
 ### 预取和地址翻译
 
@@ -51,7 +51,7 @@ numactl -m 0 python3 -B scripts/contrast.py --cpu 36 --control 22 --panels mix -
 2. **总项数和预取准入分开改。** 检查模拟器何时为需求请求保留缺失跟踪项。对 gem5 v26 的经典缓存，预取要求已分配项少于 `numEntries - (numReserve + 1 + demandReserve)`。固定准入上限改变总容量，再固定容量改变保留数。对比 1、2、4、8 链的发出数、合并、等待、阻塞和周期。在保留项也能重现容量调整的效果时，不能把曲线拐点直接当作实机的 MSHR 数量。[准入代码](https://github.com/gem5/gem5/blob/v26.0.0.0/src/mem/cache/mshr_queue.hh)
 3. **按发出者对账。** 组合预取器的父级和子级是否汇总取决于计数器和实现。逐个检查 issued、useful、unused 和 late 的调用位置。按来源归属的 useful 可能在子级，广播的 unused 不可求和。需求在预取返回前加入在途请求，也可能缩短等待。分别固定学习、关闭发出、断开对其他预取器的抑制，观察需求合并和周期是否随之变化。仅凭合并次数无法识别原请求来源。
 4. **在同一地址跨度内重排。** 先固定有效行数、随机排列、每条链的工作量、页大小和预热。以 64 B 行、256 个一级组、假设低位索引的 2,048 个二级组为例，对行编号 i 比较 `4*i + (i//64)%4` 与 `4*i + (i//64 + i//512)%4`。取 2,048 的整倍数条有效行，验证一级组的直方图完全相同，候选二级组分别用到 512 与 2,048 组。按平台实际几何重算，检查页内位置、跨页次数、预取表冲突和物理映射。在拐点两侧换链数、圈数和种子复测。布局敏感性不能单独证明硬件索引或路数。
-5. **先封存预测再抽测。** 先锁定 ELF、每点模拟周期、配置、预期的改善方向和最低有效次数，再测新的尺寸与种子。每个物理核分列，按布局和链数报告改善、持平、退步和最大误差。复用同一套模拟结果不新增独立工作点。样例见模型仓库 `validation/accuracy-v1/l1-factors/`。
+5. **先封存预测再抽测。** 先锁定 ELF、每点模拟周期、配置、预期的改善方向和最低有效次数，再测新的尺寸与种子。每个物理核分列，按布局和链数报告改善、持平、退步和最大误差。复用同一套模拟结果不新增独立工作点。
 
 ### 分支和执行资源
 
@@ -61,10 +61,8 @@ numactl -m 0 python3 -B scripts/contrast.py --cpu 36 --control 22 --panels mix -
 
 ### 多核负载延迟
 
-另选空闲同簇，用 `numactl -m 0 python3 -B scripts/contrast_load.py --cpus 32,34,36,38,40,42,44,46 --control 22 --out loaded`。每个线程独占一个物理核和 32 MiB 缓冲。首核测依赖链，其他核向各自数组持续读或写。核数含追踪核。检查每个线程的绑核、计时重合、切换和其他同簇活动。横轴使用注入线程实际处理的有效 GB/s，纵轴为首核 ns/加载。有效字节数不包括写分配和回填，不能充当 DRAM 带宽。换首核与共享域复测。
+将同一共享域内互不重叠的物理核编号用逗号分隔，赋给 `CPUS`，用 `numactl -m "$NODE" python3 -B scripts/contrast_load.py --cpus "$CPUS" --control "$CONTROL" --out loaded`。每个线程独占一个物理核和 32 MiB 缓冲。首核测依赖链，其他核向各自数组持续读或写。核数含追踪核。检查每个线程的绑核、计时重合、切换和其他同簇活动。横轴使用注入线程实际处理的有效 GB/s，纵轴为首核 ns/加载。有效字节数不包括写分配和回填，不能充当 DRAM 带宽。换首核与共享域复测。
 
 ## 方法来源
 
 [CounterPoint](https://cs.stanford.edu/~trippel/pubs/lindsay_ASPLOS26.pdf) · [FetchBench](https://hnemati.github.io/paper/ccs23-fetchbench.pdf) · [复制读写流量](https://arxiv.org/abs/2311.04797) · [CacheAnalyzer](https://github.com/andreas-abel/nanoBench/blob/master/tools/CacheAnalyzer/README.md) · [分支误预测代价](https://jes.ece.wisc.edu/papers/Eyerman_ISPASS.pdf) · [PMEvo](https://arxiv.org/abs/2004.10044) · [Mess](https://arxiv.org/abs/2405.10170)
-
-168 样本、RC1 对照和交叉验证见模型仓库的 `validation/diagnostics-168/README.md`。

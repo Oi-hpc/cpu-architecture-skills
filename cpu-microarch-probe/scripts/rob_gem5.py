@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Optional positive control for the Kunpeng gem5 SE config with a known ROB size."""
+"""Optional positive control for a compatible gem5 SE config with a known ROB size."""
 import argparse
 import configparser
 import hashlib
@@ -71,8 +71,8 @@ def measure(folder, entries):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--gem5", type=Path, required=True)
-    p.add_argument("--config", type=Path, required=True, help="Kunpeng SE kunpeng.py")
-    p.add_argument("--profile", type=Path, required=True, help="compatible Kunpeng O3 profile JSON")
+    p.add_argument("--config", type=Path, required=True, help="gem5 SE configuration accepting --profile and a guest ELF")
+    p.add_argument("--profile", type=Path, required=True, help="O3 JSON profile with cpu.numROBEntries and l1d_cycles")
     p.add_argument("--m5ops", type=Path, required=True, help="AArch64 m5ops object")
     p.add_argument("--cc", default="gcc", help="AArch64 GNU compiler")
     p.add_argument("--out", type=Path, required=True)

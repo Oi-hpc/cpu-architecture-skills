@@ -4,11 +4,11 @@
 
 ## 准备和运行
 
-要求原生 AArch64 或 x86-64 Linux、Python 3.10 及以上、C 编译器、GNU 风格汇编和 `nm`。下列数字为示例，按 `inventory`、SMT 和共享缓存掩码选择 CPU。通过启动器把内存绑定到同一 NUMA 节点。进程只申请自己的匿名内存，脚本不修改系统 THP、性能计数器权限和频率配置。
+要求原生 AArch64 或 x86-64 Linux、Python 3.10 及以上、C 编译器、GNU 风格汇编和 `nm`。按 `inventory`、SMT 和共享缓存掩码选择测试核 `CPU`、控制核 `CONTROL` 及内存节点 `NODE`。通过启动器把内存绑定到同一 NUMA 节点。进程只申请自己的匿名内存，脚本不修改系统 THP、性能计数器权限和频率配置。
 
 ```sh
 python3 -B scripts/probe.py inventory --out host.json
-numactl -C 10,32 -m 0 nice -n 19 python3 -B scripts/strategy.py --cpu 32 --controller-cpu 10 --out run --trials 7 --require-pmu
+numactl -C "$CONTROL,$CPU" -m "$NODE" nice -n 19 python3 -B scripts/strategy.py --cpu "$CPU" --controller-cpu "$CONTROL" --out run --trials 7 --require-pmu
 python3 -B scripts/strategy_score.py run/indirect
 ```
 
@@ -21,8 +21,8 @@ python3 -B scripts/strategy_score.py run/indirect
 ## 1. 方向学习
 
 ```sh
-python3 -B scripts/strategy.py --cpu 32 --tests direction --out dir-a --trials 7 --require-pmu
-python3 -B scripts/strategy.py --cpu 32 --tests direction --out dir-b --trials 7 --require-pmu --branch-offset 16 --seed 3661
+python3 -B scripts/strategy.py --cpu "$CPU" --tests direction --out dir-a --trials 7 --require-pmu
+python3 -B scripts/strategy.py --cpu "$CPU" --tests direction --out dir-b --trials 7 --require-pmu --branch-offset 16 --seed 101
 ```
 
 同一静态站点数内使用同一个函数和分支 PC。`shuffle` 给每站点独立、严格平衡、循环播放的随机序列。`blocks` 将相同数量的 0 和 1 各放一段，`phase` 为所有站点同相隔轮翻转，`alternate` 让相邻站点反相隔轮翻转。`zero` 是全零基线，它与其余组的动态加法数不同。每站点在计数期间重复 `work / (sites × period)` 次，至少四次，另有预热。检查临界点对 `--warm`、`--work`、偏移和种子的敏感性。
@@ -32,8 +32,8 @@ python3 -B scripts/strategy.py --cpu 32 --tests direction --out dir-b --trials 7
 ## 2. 间接跳转
 
 ```sh
-python3 -B scripts/strategy.py --cpu 32 --tests indirect --sites 1,4,16 --targets 2,4,8,16 --out hints --trials 7 --require-pmu
-python3 -B scripts/strategy.py --cpu 32 --tests indirect --cycle-only --sites 1,4,16 --targets 32,36,38,40,42,44,48,56,60,61,62,63,64,65 --out targets --trials 7 --require-pmu
+python3 -B scripts/strategy.py --cpu "$CPU" --tests indirect --sites 1,4,16 --targets 2,4,8,16 --out hints --trials 7 --require-pmu
+python3 -B scripts/strategy.py --cpu "$CPU" --tests indirect --cycle-only --sites 1,4,16 --targets 32,36,38,40,42,44,48,56,60,61,62,63,64,65 --out targets --trials 7 --require-pmu
 ```
 
 `fixed`、`cycle`、`random` 都不执行提示分支，分别选固定、轮转和平衡打散的目标。轮转加密允许非二次幂，周期为两轮。比较 `cycle − fixed`，使用方向学习的持续越线判据。改变目标数量还改变代码占用和下一站点位置，检查 I-cache、不同布局和相邻奇偶点。
@@ -43,8 +43,8 @@ python3 -B scripts/strategy.py --cpu 32 --tests indirect --cycle-only --sites 1,
 ## 3. 翻译与页分组
 
 ```sh
-python3 -B scripts/strategy.py --cpu 32 --tests tlb --pages 112,128,129,144,256,512,528,2048,2064,2112,2304 --out pages --trials 7 --require-pmu
-python3 -B scripts/strategy.py --cpu 32 --tests tlb --pte-groups --pages 128,144,160,192,224,256 --out permissions --trials 7 --require-pmu
+python3 -B scripts/strategy.py --cpu "$CPU" --tests tlb --pages 112,128,129,144,256,512,528,2048,2064,2112,2304 --out pages --trials 7 --require-pmu
+python3 -B scripts/strategy.py --cpu "$CPU" --tests tlb --pte-groups --pages 128,144,160,192,224,256 --out permissions --trials 7 --require-pmu
 ```
 
 仅支持 4 KiB 基页和 64 B 数据缓存行。默认核对 2 MiB PMD 大小，缺少条件时用 `--base-only`。普通映射禁止 THP。大页组要求整个独立 VMA 的 `AnonHugePages` 等于其大小。拆分组从核实过的大页区域开始，对每个 2 MiB 块中的一页暂时收窄权限、恢复，再核实大页计数为零。计时后复查。申请失败会标记缺测，不能把普通页填成大页结果。
@@ -56,8 +56,8 @@ python3 -B scripts/strategy.py --cpu 32 --tests tlb --pte-groups --pages 128,144
 ## 4. 取指和返回
 
 ```sh
-python3 -B scripts/strategy.py --cpu 32 --tests fetch --strides 8,16,32,64 --offsets 0,64 --work 65536 --out fetch --trials 7 --require-pmu
-python3 -B scripts/strategy.py --cpu 32 --tests ras --depths 1,16,17,18,19,20,21,22,23,24,32 --call-strides 16,64,128 --out ras --trials 7 --require-pmu
+python3 -B scripts/strategy.py --cpu "$CPU" --tests fetch --strides 8,16,32,64 --offsets 0,64 --work 65536 --out fetch --trials 7 --require-pmu
+python3 -B scripts/strategy.py --cpu "$CPU" --tests ras --depths 1,16,17,18,19,20,21,22,23,24,32 --call-strides 16,64,128 --out ras --trials 7 --require-pmu
 ```
 
 `jump`、`cond`、`mix` 分别是直接跳转、恒跳的条件分支和两者交替。`linear` 顺序执行相同字节数的 NOP，动态指令数不同，不能直接用它做减法。链接后检查实际跨度与页内偏移。固定站点数看间距，再固定字节数看分支密度。按布局记录每站点周期达到最小规模 1.5 倍、I-cache 回填达到 0.10 次的两个独立区间。两者都要连续两点满足。
@@ -66,4 +66,4 @@ python3 -B scripts/strategy.py --cpu 32 --tests ras --depths 1,16,17,18,19,20,21
 
 所有判据都是为比较重复曲线选定的操作定义。空区间表示证据或量程不足，不能填成零。每次改变判据都要保留原曲线，禁止把单次结果写死成另一个平台的规格。
 
-方法参考 [Chester Lam 的生成器](https://github.com/clamchowder/Microbenchmarks/tree/83c4938c531c2e121729dee9271693a936cd810d/AsmGen/tests)、[地址翻译与延迟测量](https://github.com/clamchowder/Microbenchmarks/tree/83c4938c531c2e121729dee9271693a936cd810d/MemoryLatency)和 [Chips and Cheese 对鲲鹏 920 的分析](https://chipsandcheese.com/p/huaweis-kunpeng-920-and-taishan-v110)。以上探针按配对、生成、校验和留存要求独立实现。
+方法参考 [Chester Lam 的生成器](https://github.com/clamchowder/Microbenchmarks/tree/83c4938c531c2e121729dee9271693a936cd810d/AsmGen/tests)和[地址翻译与延迟测量](https://github.com/clamchowder/Microbenchmarks/tree/83c4938c531c2e121729dee9271693a936cd810d/MemoryLatency)。以上探针按配对、生成、校验和留存要求独立实现。

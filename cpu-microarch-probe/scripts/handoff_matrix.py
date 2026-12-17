@@ -163,7 +163,7 @@ def main():
     p.add_argument("--pairs-per-class", type=positive, default=2)
     p.add_argument("--trials", type=positive, default=5)
     p.add_argument("--steps", type=positive, default=65536, help="timed round trips per directed measurement")
-    p.add_argument("--seed", type=int, default=950)
+    p.add_argument("--seed", type=int, default=42)
     p.add_argument("--timeout", type=positive, default=60)
     p.add_argument("--cxx")
     args = p.parse_args()
