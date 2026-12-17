@@ -284,8 +284,10 @@ def adapt(root, name=None):
                                 if edge and data["status"] == "dilution_supported" else ["", "open"])
                 if key == "sve" and (root / "prf/manifest.json").exists():
                     vl = take("prf/manifest.json").get("sve_vl_bytes")
-                    if isinstance(vl, int) and vl > 0:
+                    if type(vl) is int and vl > 0 and vl % 16 == 0:
                         names[slot] = f"SVE · Z {vl*8} 位"
+                        # The vector length names a test mode, not the physical datapath width.
+                        names["wide"] = f"SVE · {vl*8} 位"
                 pages.append(
                     page(
                         "prf-" + key,

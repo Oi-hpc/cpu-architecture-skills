@@ -34,7 +34,9 @@ class ReportTests(unittest.TestCase):
         for metric in ("1.25", "周期", "(8, 12]", "未定", "吞吐"):
             self.assertNotIn(metric, svg)
         self.assertIn("~12 项可分配", svg)
-        self.assertEqual(svg.count(">FP/Vec<"), 3)
+        self.assertNotIn(">FP/Vec<", svg)
+        self.assertIn("× ~3", svg)
+        self.assertNotIn("256 位", svg)
         self.assertEqual(items["sve_rf"].get("href"), "#writes")
         self.assertEqual(items["vector"].get("href"), "#arithmetic")
         with self.assertRaises(ValueError):
@@ -42,6 +44,53 @@ class ReportTests(unittest.TestCase):
         other = diagram(dict(title="x86", isa="x86_64", labels={"vec": slots["vec"]}))
         for word in ("NEON", "SVE", "NZCV", "1.25"):
             self.assertNotIn(word, other)
+
+    def test_vector_views_share_outlines_but_keep_their_own_evidence(self):
+        labels = {"vec": ["19 项", "estimate"], "sve_rf": ["13 项？", "estimate"],
+                  "pred": ["7 项", "spec"], "wide": ["2 路？", "estimate"]}
+        names = {"vec": "FP / NEON · V 128 位", "sve_rf": "SVE · Z 512 位",
+                 "vector": "FP / NEON · 128 位", "wide": "SVE · 512 位"}
+        keys = ("vec", "sve_rf", "vector", "wide")
+        links = dict(zip(keys, ("v-write", "z-write", "n-exec", "z-exec")))
+        for split_fp in (False, True):
+            with self.subTest(split_fp=split_fp):
+                slots = dict(labels, fp=["17 项", "spec"]) if split_fp else labels
+                spec = dict(title="Arm", isa="arm64", labels=slots, names=names,
+                            units={"vector": 5}, links=links)
+                svg = diagram(spec)
+                root = ET.fromstring(svg)
+                groups = {g.get("data-views"): g for g in root.findall(".//*[@data-views]")}
+                self.assertEqual(set(groups), {"vec sve_rf", "vector wide"})
+                for pair, group in groups.items():
+                    self.assertEqual(len(group.findall(".//{*}rect")), 1)
+                    self.assertEqual([t.text for t in group.findall("{*}text")].count("/"), 1)
+                    self.assertEqual([c.get("data-block") for c in group.findall("{*}a")], pair.split())
+                    for key in pair.split():
+                        self.assertEqual(group.find(f"{{*}}a[@data-block='{key}']").get("href"),
+                                         "#" + links[key])
+                self.assertIsNotNone(root.find("./*[@data-block='pred']"))
+                self.assertEqual(root.find("./*[@data-block='fp']") is not None, split_fp)
+                for key, expected in zip(keys, ("~19 项", "~13 项？", "× ~5", "× ~2？")):
+                    self.assertIn(expected, root.find(f".//*[@data-block='{key}']/{{*}}text").text)
+                self.assertIn("不能相加", svg)
+
+    def test_execution_views_without_register_counts(self):
+        spec = dict(title="Arm", isa="aarch64", units={"wide": 3})
+        root = ET.fromstring(diagram(spec))
+        self.assertIn("× ~3", root.find(".//*[@data-block='wide']/{*}text").text)
+        for key in ("vec", "sve_rf", "vector"):
+            self.assertNotIn("~", root.find(f".//*[@data-block='{key}']/{{*}}text").text)
+        for key in ("vector", "wide"):
+            with self.assertRaises(ValueError):
+                diagram(dict(spec, units={"wide": 3, key: True}))
+
+    def test_non_sve_diagrams_retain_the_vector_bank(self):
+        for isa in ("aarch64", "x86_64"):
+            svg = diagram(dict(title="core", isa=isa, units={"vector": 3},
+                               labels={"sve_rf": ["", "open"]} if isa == "x86_64" else {}))
+            self.assertEqual(svg.count(">FP/Vec<"), 3)
+            self.assertNotIn("data-views", svg)
+            self.assertNotIn("SVE", svg)
 
     def test_sve_probe_preserves_uncertainty(self):
         with tempfile.TemporaryDirectory() as d:
@@ -57,6 +106,8 @@ class ReportTests(unittest.TestCase):
             (prf / "score.json").write_text(json.dumps(score))
             arch = adapt(root)["pages"][0]["figures"][0]
             self.assertIn("512 位", arch["names"]["sve_rf"])
+            self.assertIn("512 位", arch["names"]["wide"])
+            self.assertIn('data-views="vec sve_rf"', diagram(arch))
             self.assertEqual(arch["links"]["sve_rf"], "prf-sve")
             self.assertEqual(arch["labels"]["sve_rf"][1], "open")
             self.assertNotIn("sve", arch["labels"])

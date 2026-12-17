@@ -18,7 +18,8 @@ def diagram(spec):
     units = spec.get("units", {})
     names = spec.get("names", {})
     arm = spec.get("isa", "").lower() in ("aarch64", "arm64")
-    sve = arm and any(k in labels or k in units for k in ("sve", "sve_rf", "pred"))
+    sve = arm and any(k in labels or k in units or k in names
+                      for k in ("sve", "sve_rf", "pred", "wide"))
     out = ['<defs><marker id="tip" markerWidth="6" markerHeight="6" refX="5" '
            'refY="3" orient="auto-start-reverse"><path d="M0 0 L6 3 L0 6Z" '
            f'fill="{WIRE}"/></marker></defs>']
@@ -28,9 +29,9 @@ def diagram(spec):
         out.append(f'<path d="{d}" fill="none" stroke="{WIRE}" stroke-width="1.55" '
                    f'marker-end="url(#tip)" {start}/>')
 
-    def fit(x, y, width, value, size=16, weight=500):
+    def fit(x, y, width, value, size=16, weight=500, anchor="middle"):
         length = sum(1.02 if east_asian_width(c) in "WF" else .57 for c in value)
-        return text(x, y, value, min(size, (width-8)/max(1, length)), INK, "middle", weight)
+        return text(x, y, value, min(size, (width-8)/max(1, length)), INK, anchor, weight)
 
     def capacity(key):
         # Old bundles may carry arbitrary experiment prose, even under "estimate".
@@ -60,14 +61,18 @@ def diagram(spec):
             body.append(fit(mid, cy+5.5, w, caption, size, 600))
         group(key, body, caption)
 
-    def bank(key, x, y, w, heading, cell, color=PIPE):
+    def unit_count(key):
         count = units.get(key)
+        if count is not None and (type(count) is not int or not 1 <= count <= 12):
+            raise ValueError("expected an explicit integer execution-unit estimate")
+        return count
+
+    def bank(key, x, y, w, heading, cell, color=PIPE):
+        count = unit_count(key)
         if count is None:
             wire(f"M{x+w/2} {y-22} v21")
             box(key, x, y, w, 52, heading, color)
             return
-        if type(count) is not int or not 1 <= count <= 12:
-            raise ValueError("expected an explicit integer execution-unit estimate")
         pitch = w/count
         caption = f"{heading}   × ~{count}"
         body = [rect(x, y, w, 52, "#f7fbfe", BORDER),
@@ -78,6 +83,25 @@ def diagram(spec):
             body.extend([rect(mid-pitch/2, y+22, pitch, 30, color, BORDER),
                          fit(mid, y+43, pitch-4, cell, 15, 600)])
         group(key, body, caption)
+
+    def vector_views(x, y, w, h, heading, fill, left, right):
+        # One outline, but independent evidence links. A test of one width
+        # supplies neither the effective capacity nor the unit count of the other.
+        mid, cy = x + w/2, y + h/2
+        out.append(f'<g data-views="{left[0]} {right[0]}">{rect(x, y, w, h, fill, BORDER)}')
+        out.append(fit(mid, cy-5, w, heading, 16, 600))
+        out.append(text(mid, cy+16, "/", 16, INK, "middle", 600))
+        for (key, default), side in ((left, -1), (right, 1)):
+            name = names.get(key, default).removeprefix("FP / ")
+            count = unit_count(key) if key in ("vector", "wide") else None
+            value = f"× ~{count}" if count else capacity(key)
+            # Older bundles store execution counts as labels such as "N 路？".
+            if key in ("vector", "wide") and (ways := fullmatch(r"(~?\d+)\s*路([？?]?)", value)):
+                value = f"× {ways[1]}{ways[2]}"
+            caption = name + ("  " + value if value else "")
+            label = fit(mid + side*11, cy+16, w/2-11, caption, anchor="end" if side < 0 else "start")
+            group(key, [label], caption)
+        out.append("</g>")
 
     # Control flow, retirement feedback and the two L1 paths to unified L2.
     out.extend([text(208, 29, spec["title"], 26, INK, "start", 700),
@@ -116,10 +140,9 @@ def diagram(spec):
     if sve:
         if "fp" in labels:
             box("fp", 396, 360, 138, 60, "浮点")
-            box("vec", 534, 360, 166, 60, "NEON · V")
-        else:
-            box("vec", 396, 360, 304, 60, "FP / NEON · V")
-        box("sve_rf", 700, 360, 278, 60, "SVE · Z")
+        x = 534 if "fp" in labels else 396
+        vector_views(x, 360, 978-x, 60, "Vector Registers" if "fp" in labels else "FP / Vector Registers",
+                     QUEUE, ("vec", "NEON · V 128 位"), ("sve_rf", "SVE · Z"))
         box("pred", 978, 360, 225, 60, "SVE 谓词 · P")
     else:
         box("fp", 396, 360, 355, 60, "标量浮点")
@@ -132,9 +155,12 @@ def diagram(spec):
     bank("alu", 16, 521, 396, "整数算术逻辑单元", "ALU")
     box("mul", 16, 579, 194, 32, "整数乘法", PIPE)
     box("branch", 218, 579, 194, 32, "分支执行", PIPE)
-    bank("vector", 432, 521, 400, names.get("vector", "浮点与向量执行"), "FP/Vec")
     if sve:
-        box("wide", 432, 579, 400, 32, names.get("wide", "SVE 向量通路"), PIPE)
+        wire("M632 499 V520")
+        vector_views(432, 521, 400, 90, "FP / Vector Pipelines", PIPE,
+                     ("vector", "NEON · 128 位"), ("wide", "SVE"))
+    else:
+        bank("vector", 432, 521, 400, names.get("vector", "浮点与向量执行"), "FP/Vec")
     bank("agu", 852, 521, 360, "地址生成单元", "AGU", "#cfedcf")
     wire("M942 573 V599")
     wire("M1122 573 V599")
@@ -151,6 +177,7 @@ def diagram(spec):
     out.append(text(18, 677, "乱序执行引擎", 24, "#165e4e", "start", 700))
     out.append(text(1422, 786, "存储子系统", 22, "#504786", "end", 700))
     out.append(text(18, 735, "~ 表示估算，？表示证据有限。未标数量的模块仅表示功能。", 16, MUTED))
-    out.append(text(18, 767, "方格表示等效执行通路，不同位宽可复用同一组硬件。" +
-                    ("V 与 Z 是重叠的寄存器视图，容量不能相加。" if sve else ""), 16, MUTED))
+    note = ("NEON / SVE 按位宽分别估算，数值不能相加。V 与 Z 重叠，物理共享方式需另行验证。"
+            if sve else "方格表示等效执行通路，不同位宽可复用同一组硬件。")
+    out.append(text(18, 767, note, 16, MUTED))
     return frame(1440, 806, spec["title"], out)
