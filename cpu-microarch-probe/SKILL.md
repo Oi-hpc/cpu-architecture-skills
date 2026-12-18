@@ -51,6 +51,7 @@ python3 -B scripts/probe.py cache --sizes-kib 32,512,8192 --out cache.json
 | 要检验的指标 | 入口及判读 |
 |---|---|
 | 直接跳转有效容量、间距与前端瓶颈 | [btb.py 的数量、间距与顺序执行对照](references/btb.md) |
+| AArch64 的 ITLB 组数与路数、BTB 地址冲突、方向历史和多分支关联 | [frontend_sweep.py 的页映射、固定 PC 和布局对照](references/frontend-sweep.md) |
 | 分支历史的有效距离、哪些填充影响后续预测 | [history.py 的同址分支对照](references/branch-history-layout.md) |
 | 返回预测深度 | [ras.py 的指令和栈访存匹配、自动加密及事件要求](references/ras.md) |
 | ROB 在不同指令组成与排列下的有效窗口 | [rob.py 的同组成对照与已知 gem5 配置验证](references/rob.md) |
